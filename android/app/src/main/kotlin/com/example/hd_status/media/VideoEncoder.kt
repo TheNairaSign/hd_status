@@ -29,6 +29,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
@@ -37,6 +38,7 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.InAppMuxer
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
@@ -68,6 +70,18 @@ class VideoEncoder(private val context: Context) {
      * @param startMs/endMs clip trim in milliseconds; -1/-1 means the whole
      *   file (used by the segment splitter in Phase 6 to cut one segment
      *   per encode pass instead of a separate split-then-reencode step).
+     * @param cloudCompatible output for the WhatsApp Cloud API (HD posts):
+     *   forces H.264 video + AAC audio (otherwise an HEVC source would stay
+     *   HEVC, which the Cloud API rejects) and uses Media3's in-app MP4
+     *   muxer, which writes the moov atom at the front (faststart); the
+     *   framework MediaMuxer writes it at the end.
+     *
+     *   Profile caveat: the spec asks for H.264 Main/Baseline. Media3
+     *   1.4.1's DefaultEncoderFactory overrides any requested profile with
+     *   High on API 29+ (adjustMediaFormatForH264EncoderSettings), so the
+     *   output is High profile, but always WITHOUT B-frames (it never sets
+     *   KEY_MAX_B_FRAMES on 29+, and sets KEY_LATENCY=1 on 26-28), which is
+     *   the failure mode Meta's warning is actually about.
      */
     fun encode(
         inputPath: String,
@@ -77,6 +91,7 @@ class VideoEncoder(private val context: Context) {
         targetVideoKbps: Int,
         startMs: Long,
         endMs: Long,
+        cloudCompatible: Boolean,
         listener: Listener,
     ) {
         cancel()
@@ -120,6 +135,13 @@ class VideoEncoder(private val context: Context) {
                     listener.onError(exportException.message ?: "Encode failed")
                 }
             })
+
+        if (cloudCompatible) {
+            transformerBuilder
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .setMuxerFactory(InAppMuxer.Factory.Builder().build())
+        }
 
         if (targetVideoKbps > 0) {
             // Average-bitrate VBR against the Dart-computed budget — see the

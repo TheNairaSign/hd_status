@@ -1,20 +1,32 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import '../channels/whatsapp_status_channel.dart';
+import '../api/api_models.dart';
 import '../engine/constants.dart';
-import '../services/entitlement_service.dart';
-import '../services/quota_ledger.dart';
+import '../engine/segment_planner.dart';
+import '../hd/hd_gate.dart';
+import '../hd/hd_media.dart';
+import '../services/backend.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hd_widgets.dart';
 import '../widgets/primary_button.dart';
+import 'hd_post_flow_screen.dart';
 import 'paywall_screen.dart';
-import 'selected_media_screen.dart';
+import 'settings_screen.dart';
 
+enum _Filter { all, photos, videos }
 
-/// S02 Home screen matching the UX guide design.
+/// S02 Home (HD Status 2.0): gallery-first. Tapping a photo or video goes
+/// straight to Post confirm (or Long video); "Select" picks several to send
+/// as a run. Server state (announcement, maintenance, reconnect, region)
+/// shows as banners above the gallery; the gallery itself never depends on
+/// the server, so the on-device path still works offline.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -22,513 +34,707 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
-  final _picker = ImagePicker();
-  final _whatsApp = WhatsAppStatusChannel();
-  final _ledger = QuotaLedger();
-  final _entitlement = EntitlementService();
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  static const _pageSize = 60;
+  static const _dismissedKey = 'home_dismissed_announcement';
 
-  bool _isPro = false;
-  int _videosRemaining = 3;
-  bool _sharing = false;
-  bool _isPickingMedia = false;
+  final _backend = HdBackend.instance;
+  final _picker = ImagePicker();
+  final _scroll = ScrollController();
+  final _thumbs = <String, Future<Uint8List?>>{};
+
+  PermissionState? _permission;
+  AssetPathEntity? _album;
+  final List<AssetEntity> _assets = [];
+  int _page = 0;
+  bool _loading = false;
+  bool _hasMore = true;
+  _Filter _filter = _Filter.all;
+
+  bool _selecting = false;
+  final List<AssetEntity> _selected = [];
+  bool _opening = false;
+  String? _dismissedAnnouncement;
 
   @override
   void initState() {
     super.initState();
-    _refreshStatus();
+    WidgetsBinding.instance.addObserver(this);
+    _backend.addListener(_onBackend);
+    _scroll.addListener(_onScroll);
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _dismissedAnnouncement = p.getString(_dismissedKey));
+    });
+    _initGallery();
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _refreshStatus();
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _backend.removeListener(_onBackend);
+    _scroll.dispose();
+    super.dispose();
   }
 
-  Future<void> _refreshStatus() async {
-    final isPro = await _entitlement.isPro();
-    final remaining = await _ledger.remainingToday(QuotaKind.video);
-    if (!mounted) return;
-    setState(() {
-      _isPro = isPro;
-      _videosRemaining = remaining;
-    });
+  void _onBackend() {
+    if (mounted) setState(() {});
   }
 
-  Future<void> _chooseMedia() async {
-    if (_isPickingMedia) return;
-    setState(() => _isPickingMedia = true);
-
-    // Not shown immediately — that flashed on screen during the brief
-    // native activity-launch transition, before the system picker's own
-    // UI had actually appeared. Instead, it's scheduled to appear only if
-    // picking is *still* unresolved after a short buffer, by which point
-    // the picker (if still open) fully occludes it. If the user is still
-    // browsing, this sits hidden behind the picker and only becomes
-    // visible once it dismisses — which also covers the native
-    // copy/download step for a large/cloud file that Dart has no other
-    // hook into, since that happens inside the same unresolved `pickMedia()`
-    // call. If picking finishes faster than the buffer, this never shows.
-    var pickResolved = false;
-    var dialogShown = false;
-    Future.delayed(const Duration(milliseconds: 500), () {
-      if (pickResolved || !mounted) return;
-      dialogShown = true;
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => const _CheckingFileDialog(),
-      );
-    });
-
-    void closeCheckingDialog() {
-      pickResolved = true;
-      if (dialogShown && mounted) Navigator.of(context, rootNavigator: true).pop();
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _backend.refreshAll();
+      if (_permission?.hasAccess ?? false) _reload();
     }
+  }
 
+  // ------------------------------------------------------------- gallery
+
+  Future<void> _initGallery() async {
+    PermissionState state;
     try {
-      final picked = await _picker.pickMedia();
-      closeCheckingDialog();
-
-      if (picked == null || !mounted) return;
-
-      // Already local by now (pickMedia() has resolved) — a plain stat.
-      final sizeBytes = await File(picked.path).length();
-      if (!mounted) return;
-
-      // 1. Absolute hard ceiling — blocks everyone, including Pro.
-      if (sizeBytes > kAbsMaxFileSizeBytes) {
-        final gb = (sizeBytes / (1024 * 1024 * 1024)).toStringAsFixed(1);
-        await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('File too large'),
-            content: Text(
-              'This file is ${gb}GB. HD Status can only prepare files up to 4GB. '
-              'Please choose a shorter clip.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('OK'),
-              ),
-            ],
-          ),
-        );
-        return;
-      }
-
-      // 2. Free-tier ceiling — offer Pro upgrade if over 2GB.
-      if (sizeBytes > kFreeMaxFileSizeBytes && !_isPro) {
-        final action = await showDialog<String>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('File over 2GB'),
-            content: const Text(
-              'Free users can only prepare files up to 2GB. '
-              'Upgrade to Pro to prepare larger files.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop('cancel'),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop('pro'),
-                child: const Text('Go Pro'),
-              ),
-            ],
-          ),
-        );
-        if (!mounted) return;
-        if (action == 'pro') {
-          await PaywallScreen.show(context, heading: 'Prepare files over 2GB with Pro');
-          _refreshStatus();
-        }
-        return;
-      }
-
-      // File is within limits — proceed to the analysis screen.
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => SelectedMediaScreen(filePath: picked.path, fileName: picked.name),
+      state = await PhotoManager.requestPermissionExtend(
+        requestOption: const PermissionRequestOption(
+          androidPermission: AndroidPermission(type: RequestType.common, mediaLocation: false),
         ),
       );
-      _refreshStatus();
-    } on PlatformException catch (e) {
-      closeCheckingDialog();
-      // already_active: silently ignore (guard already prevents double-open).
-      // Any other PlatformException is surfaced to the user.
-      if (e.code != 'already_active' && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Couldn't open file: ${e.message ?? e.code}")),
-        );
-      }
-    } finally {
-      // Belt-and-suspenders: ensure lock is always released even on exception.
-      if (mounted) setState(() => _isPickingMedia = false);
+    } catch (_) {
+      // No usable gallery (plugin error, unsupported platform): fall back
+      // to the system-picker card instead of spinning forever.
+      state = PermissionState.denied;
     }
-
+    if (!mounted) return;
+    setState(() => _permission = state);
+    if (state.hasAccess) await _reload();
   }
 
-  Future<void> _goPro() async {
-    await PaywallScreen.show(context, heading: 'Prepare more with Pro');
-    _refreshStatus();
+  RequestType get _requestType => switch (_filter) {
+        _Filter.all => RequestType.common,
+        _Filter.photos => RequestType.image,
+        _Filter.videos => RequestType.video,
+      };
+
+  Future<void> _reload() async {
+    final paths = await PhotoManager.getAssetPathList(onlyAll: true, type: _requestType);
+    if (!mounted) return;
+    setState(() {
+      _album = paths.isEmpty ? null : paths.first;
+      _assets.clear();
+      _page = 0;
+      _hasMore = paths.isNotEmpty;
+    });
+    await _loadMore();
   }
 
-  String _guessMimeType(String path) {
-    final ext = path.split('.').last.toLowerCase();
-    switch (ext) {
-      case 'png':
-        return 'image/png';
-      case 'jpg':
-      case 'jpeg':
-        return 'image/jpeg';
-      case 'mp4':
-        return 'video/mp4';
-      case 'mov':
-        return 'video/quicktime';
-      case 'webm':
-        return 'video/webm';
-      default:
-        return 'application/octet-stream';
-    }
-  }
-
-  /// TEMPORARY — Phase 2 proof only.
-  Future<void> _testRawShare(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final XFile? picked = await _picker.pickMedia();
-    if (picked == null) return;
-
-    setState(() => _sharing = true);
+  Future<void> _loadMore() async {
+    final album = _album;
+    if (_loading || !_hasMore || album == null) return;
+    _loading = true;
     try {
-      final installed = await _whatsApp.installedWhatsAppPackages();
-      if (installed.isEmpty) {
-        messenger.showSnackBar(
-          const SnackBar(content: Text('WhatsApp isn\'t installed. Falling back to Android share sheet.')),
-        );
-        await _whatsApp.shareGeneric(
-          filePath: picked.path,
-          fileName: picked.name,
-          mimeType: _guessMimeType(picked.path),
+      final batch = await album.getAssetListPaged(page: _page, size: _pageSize);
+      if (!mounted) return;
+      setState(() {
+        _assets.addAll(batch);
+        _page++;
+        _hasMore = batch.length == _pageSize;
+      });
+    } finally {
+      _loading = false;
+    }
+  }
+
+  void _onScroll() {
+    if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 600) _loadMore();
+  }
+
+  Future<Uint8List?> _thumb(AssetEntity a) =>
+      _thumbs.putIfAbsent(a.id, () => a.thumbnailDataWithSize(const ThumbnailSize.square(300), quality: 80));
+
+  // -------------------------------------------------------------- opening
+
+  /// Resolves a gallery item to a local file (cloud-backed items may need
+  /// a download first) behind the same "checking" dialog the picker used.
+  Future<File?> _resolve(AssetEntity asset) async {
+    var shown = false;
+    final timer = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      shown = true;
+      showDialog<void>(context: context, barrierDismissible: false, builder: (_) => const _CheckingFileDialog());
+    });
+    try {
+      return await asset.originFile;
+    } finally {
+      timer.cancel();
+      if (shown && mounted) Navigator.of(context, rootNavigator: true).pop();
+    }
+  }
+
+  Future<void> _openAsset(AssetEntity asset) async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    try {
+      final file = await _resolve(asset);
+      if (!mounted) return;
+      if (file == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("This file isn't available offline. Choose a file on your phone or try again online.")),
         );
         return;
       }
-
-      final target = installed.first;
-      final attempted = await _whatsApp.shareToStatus(
-        filePath: picked.path,
-        fileName: picked.name,
-        mimeType: _guessMimeType(picked.path),
-        targetPackage: target,
-      );
-
-      if (!attempted) {
-        messenger.showSnackBar(
-          const SnackBar(content: Text('Dedicated Status share failed — falling back to Android share sheet.')),
-        );
-        await _whatsApp.shareGeneric(
-          filePath: picked.path,
-          fileName: picked.name,
-          mimeType: _guessMimeType(picked.path),
-        );
-      }
-    } on PlatformException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Share failed: ${e.message}')));
+      if (!await _withinSizeLimit(file)) return;
+      if (!mounted) return;
+      await HdGate.openMedia(context, path: file.path, name: asset.title ?? file.uri.pathSegments.last);
     } finally {
-      if (mounted) setState(() => _sharing = false);
+      if (mounted) setState(() => _opening = false);
     }
   }
+
+  Future<bool> _withinSizeLimit(File file) async {
+    final size = await file.length();
+    if (size <= kAbsMaxFileSizeBytes) return true;
+    if (!mounted) return false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('File too large'),
+        content: Text('This file is ${formatBytes(size)}. HD Status can prepare files up to 4 GB. '
+            'Please choose a shorter clip.'),
+        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+      ),
+    );
+    return false;
+  }
+
+  /// System picker fallback for when gallery access is denied.
+  Future<void> _browseFiles() async {
+    if (_opening) return;
+    setState(() => _opening = true);
+    try {
+      final picked = await _picker.pickMedia();
+      if (picked == null || !mounted) return;
+      if (!await _withinSizeLimit(File(picked.path))) return;
+      if (!mounted) return;
+      await HdGate.openMedia(context, path: picked.path, name: picked.name);
+    } on PlatformException catch (e) {
+      if (e.code != 'already_active' && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Couldn't open file: ${e.message ?? e.code}")));
+      }
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
+
+  void _toggleSelect(AssetEntity a) {
+    setState(() {
+      if (_selected.any((s) => s.id == a.id)) {
+        _selected.removeWhere((s) => s.id == a.id);
+      } else {
+        _selected.add(a);
+      }
+    });
+  }
+
+  /// Sends the selection as one run, in the order picked. Long videos are
+  /// expanded into their Status clips.
+  Future<void> _sendSelected() async {
+    if (_selected.isEmpty || _opening) return;
+    if (!_backend.hdAvailable) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('HD posting is unavailable right now. Open items one at a time to share them.')),
+      );
+      return;
+    }
+    setState(() => _opening = true);
+    final sources = <HdPostSource>[];
+    try {
+      for (final asset in _selected) {
+        final file = await asset.originFile;
+        if (file == null) continue;
+        final info = await probeForHd(file.path, asset.title ?? file.uri.pathSegments.last);
+        if (info.exceedsMaxSourceDuration) continue;
+        if (info.needsSplitting) {
+          for (final s in SegmentPlanner().plan(info.duration!)) {
+            sources.add(HdPostSource(info: info, start: s.start, end: s.end, clipNumber: s.index + 1));
+          }
+        } else {
+          sources.add(HdPostSource(info: info));
+        }
+      }
+    } catch (_) {
+      // A single unreadable item shouldn't sink the whole run.
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+    if (!mounted) return;
+    if (sources.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("We couldn't read the selected items.")));
+      return;
+    }
+    setState(() {
+      _selecting = false;
+      _selected.clear();
+    });
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => HdPostFlowScreen(sources: sources)));
+  }
+
+  // ------------------------------------------------------------------ UI
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.appPalette;
     final textTheme = Theme.of(context).textTheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = context.appPalette;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: AppSpacing.lg),
-
-              // Top Header Row (Logo + App Name + Go Pro Button)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF006B55),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Center(
-                          child: Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 2.5),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'HD Status',
-                        style: textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 17,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (!_isPro)
-                    OutlinedButton(
-                      onPressed: _goPro,
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: palette.border),
-                        minimumSize: const Size(0, 34),
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        shape: const StadiumBorder(),
-                        textStyle: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      child: const Text('Go Pro'),
-                    )
-                  else
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'Pro',
-                        style: textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-
-              const SizedBox(height: 32),
-
-              // Title Headline
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 240),
-                child: Text(
-                  'Ready for your next Status?',
-                  style: textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 28,
-                    height: 1.2,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              // 1. Main Action Button ("Choose photo or video")
-              PrimaryButton(
-                label: 'Choose photo or video',
-                onPressed: _chooseMedia,
-              ),
-
-              const SizedBox(height: 12),
-
-              // 2. "Select multiple" PRO Button
-              InkWell(
-                onTap: () {}, // Empty onPressed as requested
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  width: double.infinity,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    // color: isDark ? const Color(0xFF1C2622) : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: palette.border),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        'Select multiple',
-                        style: textTheme.bodyLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? const Color(0xFF1B382B)
-                              : const Color(0xFFE2F3EC),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          'PRO',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: isDark
-                                ? const Color(0xFF69D5AF)
-                                : const Color(0xFF006B55),
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              // 3. "Split a long video" Card
-              InkWell(
-                onTap: () {}, // Empty onPressed as requested
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    // color: isDark ? const Color(0xFF1C2622) : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: palette.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Split a long video',
-                              style: textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Clips longer than 1:30 become consecutive Status clips',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: palette.secondaryText,
-                                fontSize: 13,
-                                height: 1.3,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                        color: palette.secondaryText,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              // 4. Daily Quota Info Card
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  // color: isDark ? const Color(0xFF1C2622) : Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: palette.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        child: RefreshIndicator(
+          onRefresh: () async {
+            await _backend.refreshAll();
+            if (_permission?.hasAccess ?? false) await _reload();
+          },
+          child: CustomScrollView(
+            controller: _scroll,
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.screenPadding, AppSpacing.lg, AppSpacing.screenPadding, 0),
+                sliver: SliverList.list(
                   children: [
-                    Row(
-                      children: [
-                        Row(
-                          children: List.generate(
-                            3,
-                            (index) => Container(
-                              width: 7,
-                              height: 7,
-                              margin: const EdgeInsets.only(right: 5),
-                              decoration: BoxDecoration(
-                                color: index < _videosRemaining
-                                    ? const Color(0xFF00B87C)
-                                    : palette.border,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _isPro
-                              ? 'Pro · Unlimited video optimizations'
-                              : '$_videosRemaining of 3 videos left today',
-                          style: textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
+                    _header(context),
+                    ..._banners(context),
+                    const SizedBox(height: AppSpacing.xl),
                     Text(
-                      'Images are unlimited.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: palette.secondaryText,
-                        fontSize: 13,
-                      ),
+                      'Ready for your next Status?',
+                      style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700, fontSize: 28, height: 1.2),
                     ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      _backend.hdAvailable
+                          ? 'Tap a photo or video to post it in HD.'
+                          : 'Tap a photo or video to prepare it for Status.',
+                      style: TextStyle(fontSize: 14, color: palette.secondaryText),
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
+                    if (_permission?.hasAccess ?? false) _filterRow(context),
+                    const SizedBox(height: AppSpacing.md),
                   ],
                 ),
               ),
-
-              const Spacer(),
-
-              if (Platform.isAndroid) ...[
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: SecondaryButton(
-                    label: _sharing ? 'Sharing…' : 'Dev: test raw share to Status',
-                    onPressed: _sharing ? null : () => _testRawShare(context),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-              ],
+              ..._gallery(context),
+              const SliverToBoxAdapter(child: SizedBox(height: 96)),
             ],
           ),
+        ),
+      ),
+      bottomNavigationBar: _selecting ? _selectionBar(context) : null,
+    );
+  }
+
+  Widget _header(BuildContext context) {
+    final palette = context.appPalette;
+    final primary = Theme.of(context).colorScheme.primary;
+    return Row(
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(color: primary, borderRadius: BorderRadius.circular(8)),
+          child: Center(
+            child: Container(
+              width: 11,
+              height: 11,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.onPrimary,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text('HD Status', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700, fontSize: 17)),
+        const Spacer(),
+        if (_backend.isPro)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: BoxDecoration(color: primary.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
+            child: Text('Pro', style: TextStyle(fontWeight: FontWeight.w700, color: primary)),
+          )
+        else
+          OutlinedButton(
+            onPressed: () async {
+              await PaywallScreen.show(context);
+              _backend.refreshAll();
+            },
+            style: OutlinedButton.styleFrom(side: BorderSide(color: palette.border), minimumSize: const Size(0, 36)),
+            child: const Text('Go Pro'),
+          ),
+        const SizedBox(width: AppSpacing.sm),
+        IconButton.outlined(
+          tooltip: 'Settings',
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+          icon: const Icon(Icons.more_horiz_rounded),
+          style: IconButton.styleFrom(side: BorderSide(color: palette.border)),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _banners(BuildContext context) {
+    final banners = <Widget>[];
+    final config = _backend.config;
+
+    final announcement = config?.announcement;
+    if (announcement != null && announcement.isNotEmpty && announcement != _dismissedAnnouncement) {
+      banners.add(_Banner(
+        text: announcement,
+        onClose: () async {
+          setState(() => _dismissedAnnouncement = announcement);
+          (await SharedPreferences.getInstance()).setString(_dismissedKey, announcement);
+        },
+      ));
+    }
+
+    if (_backend.status == BackendStatus.offline) {
+      banners.add(_Banner(
+        text: "Can't reach HD Status right now. You can still share without HD.",
+        actionLabel: 'Retry',
+        onAction: _backend.start,
+      ));
+    } else if (config?.maintenanceMode ?? false) {
+      banners.add(const _Banner(
+        text: "HD posting is paused for maintenance. You can still share without HD, and we'll be back soon.",
+      ));
+    } else if (config != null && (!config.serverHdEnabled || _backend.quota?.next == QuotaNext.unavailable)) {
+      banners.add(const _Banner(
+        text: "HD posting isn't available in your region yet. You can still prepare and share posts without HD.",
+      ));
+    } else if (_backend.linked && !_backend.windowOpen) {
+      banners.add(_Banner(
+        text: 'Your WhatsApp connection paused. Send us one message to keep posting in HD.',
+        actionLabel: 'Reconnect',
+        onAction: () async {
+          final link = _backend.reconnectLink;
+          if (link != null) await HdGate.openExternal(link);
+        },
+      ));
+    } else if (_backend.linked) {
+      final left = _backend.session.user?.windowRemaining ?? Duration.zero;
+      if (left > Duration.zero && left < const Duration(hours: 2)) {
+        banners.add(_Banner(
+          text: 'Your WhatsApp connection pauses in ${formatWindow(left)}. Reconnect now to keep posting.',
+          actionLabel: 'Reconnect',
+          onAction: () async {
+            final link = _backend.reconnectLink;
+            if (link != null) await HdGate.openExternal(link);
+          },
+        ));
+      }
+    }
+
+    return [
+      for (final b in banners) ...[const SizedBox(height: AppSpacing.lg), b],
+    ];
+  }
+
+  Widget _filterRow(BuildContext context) {
+    Widget chip(_Filter f, String label) {
+      final selected = _filter == f;
+      final primary = Theme.of(context).colorScheme.onSurface;
+      return Padding(
+        padding: const EdgeInsets.only(right: AppSpacing.sm),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: selected,
+          showCheckmark: false,
+          onSelected: (_) {
+            setState(() => _filter = f);
+            _reload();
+          },
+          selectedColor: primary,
+          labelStyle: TextStyle(
+            color: selected ? Theme.of(context).scaffoldBackgroundColor : null,
+            fontWeight: FontWeight.w500,
+          ),
+          shape: StadiumBorder(side: BorderSide(color: context.appPalette.border)),
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        chip(_Filter.all, 'All'),
+        chip(_Filter.photos, 'Photos'),
+        chip(_Filter.videos, 'Videos'),
+        const Spacer(),
+        TextButton(
+          onPressed: () => setState(() {
+            _selecting = !_selecting;
+            _selected.clear();
+          }),
+          child: Text(_selecting ? 'Cancel' : 'Select', style: const TextStyle(fontWeight: FontWeight.w600)),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _gallery(BuildContext context) {
+    final permission = _permission;
+    if (permission == null) {
+      return const [SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())))];
+    }
+    if (!permission.hasAccess) {
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
+          sliver: SliverToBoxAdapter(
+            child: HdCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('See your photos and videos here',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    'Allow access to pick straight from your gallery, or browse your files instead.',
+                    style: TextStyle(fontSize: 13, color: context.appPalette.secondaryText),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  PrimaryButton(label: 'Allow access', onPressed: () async {
+                    await PhotoManager.openSetting();
+                  }),
+                  const SizedBox(height: AppSpacing.sm),
+                  OutlineActionButton(label: 'Browse files', onPressed: _opening ? null : _browseFiles),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
+
+    return [
+      if (permission == PermissionState.limited)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.screenPadding, 0, AppSpacing.screenPadding, AppSpacing.sm),
+          sliver: SliverToBoxAdapter(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('Showing the photos and videos you allowed.',
+                      style: TextStyle(fontSize: 12, color: context.appPalette.secondaryText)),
+                ),
+                TextButton(onPressed: () async {
+                  await PhotoManager.presentLimited(type: RequestType.common);
+                  _reload();
+                }, child: const Text('Manage')),
+              ],
+            ),
+          ),
+        ),
+      if (_assets.isEmpty && !_loading)
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              children: [
+                const SizedBox(height: AppSpacing.xl),
+                Text('No photos or videos yet', style: TextStyle(color: context.appPalette.secondaryText)),
+                const SizedBox(height: AppSpacing.md),
+                OutlineActionButton(label: 'Browse files', onPressed: _browseFiles),
+              ],
+            ),
+          ),
+        ),
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        sliver: SliverGrid.builder(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisSpacing: 4,
+            crossAxisSpacing: 4,
+          ),
+          itemCount: _assets.length,
+          itemBuilder: (context, i) {
+            final a = _assets[i];
+            final order = _selected.indexWhere((s) => s.id == a.id);
+            return _Tile(
+              asset: a,
+              thumb: _thumb(a),
+              selecting: _selecting,
+              selectedOrder: order < 0 ? null : order + 1,
+              onTap: () => _selecting ? _toggleSelect(a) : _openAsset(a),
+              onLongPress: () {
+                if (!_selecting) setState(() => _selecting = true);
+                _toggleSelect(a);
+              },
+            );
+          },
+        ),
+      ),
+    ];
+  }
+
+  Widget _selectionBar(BuildContext context) {
+    final count = _selected.length;
+    final videos = _selected.where((a) => a.type == AssetType.video).length;
+    final summary = count == 0
+        ? 'Tap items to select them'
+        : '$count selected · ${count - videos} ${count - videos == 1 ? 'photo' : 'photos'} · $videos ${videos == 1 ? 'video' : 'videos'}';
+    return SafeArea(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.screenPadding, AppSpacing.md, AppSpacing.screenPadding, AppSpacing.sm),
+        decoration: BoxDecoration(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          border: Border(top: BorderSide(color: context.appPalette.border)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(summary, style: monoStyle(context)),
+            const SizedBox(height: AppSpacing.sm),
+            PrimaryButton(
+              label: _opening ? 'Preparing…' : 'Next',
+              onPressed: count == 0 || _opening ? null : _sendSelected,
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Non-dismissible loading overlay. Shown before the system picker even
-/// opens (see `_chooseMedia`), so it's already visible the instant the
-/// picker dismisses — covering both the native pick/copy/download step
-/// and the subsequent file-size check. Dismissed programmatically before
-/// any follow-up dialog.
+class _Tile extends StatelessWidget {
+  const _Tile({
+    required this.asset,
+    required this.thumb,
+    required this.selecting,
+    required this.selectedOrder,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final AssetEntity asset;
+  final Future<Uint8List?> thumb;
+  final bool selecting;
+  final int? selectedOrder;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final isVideo = asset.type == AssetType.video;
+    final long = isVideo && asset.duration > kSegmentSeconds;
+    final selected = selectedOrder != null;
+
+    return GestureDetector(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          FutureBuilder<Uint8List?>(
+            future: thumb,
+            builder: (context, snap) {
+              final bytes = snap.data;
+              if (bytes == null) return Container(color: context.appPalette.border.withValues(alpha: 0.4));
+              return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
+            },
+          ),
+          if (selected)
+            DecoratedBox(decoration: BoxDecoration(border: Border.all(color: primary, width: 3))),
+          if (isVideo)
+            Positioned(
+              left: 6,
+              bottom: 6,
+              child: _Badge(text: formatClock(asset.videoDuration)),
+            ),
+          if (long && !selecting)
+            Positioned(right: 6, top: 6, child: _Badge(text: 'Split', color: primary)),
+          if (selecting)
+            Positioned(
+              right: 6,
+              top: 6,
+              child: Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? primary : Colors.black.withValues(alpha: 0.15),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: selected
+                    ? Center(
+                        child: Text('$selectedOrder',
+                            style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Theme.of(context).colorScheme.onPrimary)),
+                      )
+                    : null,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({required this.text, this.color});
+
+  final String text;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color ?? Colors.black.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: color != null ? Theme.of(context).colorScheme.onPrimary : Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner({required this.text, this.onClose, this.actionLabel, this.onAction});
+
+  final String text;
+  final VoidCallback? onClose;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return HdCard(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.sm, AppSpacing.md),
+      child: Row(
+        children: [
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13, height: 1.4))),
+          if (actionLabel != null) TextButton(onPressed: onAction, child: Text(actionLabel!)),
+          if (onClose != null)
+            IconButton(
+              onPressed: onClose,
+              icon: Icon(Icons.close, size: 18, color: context.appPalette.secondaryText),
+              tooltip: 'Dismiss',
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown while a picked/gallery file is being made local (cloud downloads
+/// can take a moment).
 class _CheckingFileDialog extends StatelessWidget {
   const _CheckingFileDialog();
 
@@ -545,32 +751,15 @@ class _CheckingFileDialog extends StatelessWidget {
           decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surface,
             borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.18),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
-              ),
-            ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const SizedBox(
-                width: 40,
-                height: 40,
-                child: CircularProgressIndicator(strokeWidth: 3),
-              ),
+              const SizedBox(width: 40, height: 40, child: CircularProgressIndicator(strokeWidth: 3)),
               const SizedBox(height: 20),
-              Text(
-                'Processing your file…',
-                style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-              ),
+              Text('Getting your file…', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
-              Text(
-                'Large files can take a little longer',
-                style: textTheme.bodySmall?.copyWith(color: palette.secondaryText),
-              ),
+              Text('Large files can take a little longer', style: textTheme.bodySmall?.copyWith(color: palette.secondaryText)),
             ],
           ),
         ),

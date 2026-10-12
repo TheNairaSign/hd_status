@@ -2,6 +2,8 @@
     <!-- Android 13+ (API 33) scoped media permissions -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <!-- Android 14+ partial gallery access ("Select photos and videos"). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Pre-13 fallback -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
@@ -38,6 +40,13 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
+        <!-- AdMob app ID (rewarded ads, Mobile API spec §5). Set per build via
+             the admobAppId Gradle property; defaults to Google's test app ID.
+             The SDK crashes at startup without this entry. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
+
         <!-- Transparent proxy for the Android 14+ share-sheet custom-action path.
              See WhatsAppStatusSharer.kt / WhatsAppStatusProxyActivity.kt. -->
         <activity
@@ -73,5 +82,10 @@
              per Product Brief R2 — do not rely on getPackageInfo working without this. -->
         <package android:name="com.whatsapp"/>
         <package android:name="com.whatsapp.w4b"/>
+        <!-- url_launcher: wa.me connect links, Play subscriptions, policy links. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
     </queries>
 </manifest>

@@ -1,6 +1,8 @@
 package com.example.hd_status
 
 import androidx.media3.common.util.UnstableApi
+import com.example.hd_status.install.InstallReferrer
+import com.example.hd_status.media.CloudImagePreparer
 import com.example.hd_status.media.FilmstripExtractor
 import com.example.hd_status.media.MediaProbe
 import com.example.hd_status.media.StorageInfo
@@ -17,6 +19,8 @@ private const val MEDIA_PROBE_CHANNEL = "com.example.hd_status/media_probe"
 private const val VIDEO_ENCODER_CHANNEL = "com.example.hd_status/video_encoder"
 private const val VIDEO_ENCODER_EVENTS = "com.example.hd_status/video_encoder_events"
 private const val STORAGE_CHANNEL = "com.example.hd_status/storage"
+private const val CLOUD_MEDIA_CHANNEL = "com.example.hd_status/cloud_media"
+private const val INSTALL_CHANNEL = "com.example.hd_status/install"
 
 //@OptIn(UnstableApi::class)
 class MainActivity : FlutterActivity() {
@@ -149,6 +153,7 @@ class MainActivity : FlutterActivity() {
                     val targetVideoKbps = call.argument<Int>("targetVideoKbps") ?: 0
                     val startMs = (call.argument<Number>("startMs") ?: -1).toLong()
                     val endMs = (call.argument<Number>("endMs") ?: -1).toLong()
+                    val cloudCompatible = call.argument<Boolean>("cloudCompatible") ?: false
                     if (inputPath == null || outputPath == null) {
                         result.error("bad_args", "inputPath and outputPath are required", null)
                         return@setMethodCallHandler
@@ -161,6 +166,7 @@ class MainActivity : FlutterActivity() {
                         targetVideoKbps,
                         startMs,
                         endMs,
+                        cloudCompatible,
                         object : VideoEncoder.Listener {
                             override fun onProgress(progress: Float) {
                                 encoderEventSink?.success(mapOf("type" to "progress", "progress" to progress))
@@ -183,6 +189,41 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
 
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CLOUD_MEDIA_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "prepareImage" -> {
+                    val inputPath = call.argument<String>("inputPath")
+                    val outputPath = call.argument<String>("outputPath")
+                    val maxBytes = (call.argument<Number>("maxBytes") ?: 0).toLong()
+                    if (inputPath == null || outputPath == null || maxBytes <= 0) {
+                        result.error("bad_args", "inputPath, outputPath and maxBytes are required", null)
+                        return@setMethodCallHandler
+                    }
+                    backgroundExecutor.execute {
+                        try {
+                            val prepared = CloudImagePreparer.prepare(inputPath, outputPath, maxBytes)
+                            runOnUiThread { result.success(prepared) }
+                        } catch (e: Throwable) {
+                            // Throwable, not Exception: a decode of a huge
+                            // photo can OOM, and that must reach Dart as a
+                            // normal failure rather than kill the process.
+                            runOnUiThread { result.error("prepare_failed", e.message, null) }
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, INSTALL_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "installReferrer" -> InstallReferrer.fetch(applicationContext) { referrer ->
+                    runOnUiThread { result.success(referrer) }
+                }
                 else -> result.notImplemented()
             }
         }

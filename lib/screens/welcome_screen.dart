@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/backend.dart';
 import '../services/onboarding_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/primary_button.dart';
@@ -21,6 +22,32 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
   bool _dismissing = false;
+  String? _code;
+
+  /// Promoter/referral code typed before linking (spec §3.2: sent with
+  /// POST /v1/link/start). Held locally until the first connect.
+  Future<void> _haveACode() async {
+    final controller = TextEditingController(text: _code);
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Have a code?'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(hintText: 'e.g. HDS-TOLU'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (code == null) return;
+    await HdBackend.instance.setPendingReferralCode(code);
+    if (mounted) setState(() => _code = code.isEmpty ? null : code.toUpperCase());
+  }
 
   @override
   void dispose() {
@@ -158,10 +185,16 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
                   // Main Action Button
                   PrimaryButton(
-                    label: 'Choose photo or video',
+                    label: _currentPage == 0 ? 'Next' : 'Get started',
                     onPressed: _nextPage,
                   ),
-                  const SizedBox(height: 16),
+                  Center(
+                    child: TextButton(
+                      onPressed: _haveACode,
+                      child: Text(_code == null ? 'Have a code?' : 'Code $_code will be applied'),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
                 ],
               ),
             ),
@@ -189,7 +222,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   children: [
                     _buildStackedHeroCards(),
                     const SizedBox(height: 20),
-                    _buildBadge(context, isDark, 'Prepared on your phone'),
+                    _buildBadge(context, isDark, 'Sent to your own WhatsApp chat'),
                   ],
                 ),
               ),
@@ -208,7 +241,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 260),
                 child: Text(
-                  'Prepare clearer Status uploads',
+                  'HD posts through your own WhatsApp chat',
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                         fontSize: 28,
@@ -219,7 +252,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Photos and videos are processed on your phone.\nNo account needed.',
+                'We prepare your photo or video and send it to your chat with HD Status. Forward it to post it to Status.',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: palette.secondaryText,
                       fontSize: 15,
@@ -228,7 +261,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'WhatsApp may still compress the result.',
+                'Your file passes through our servers and is deleted once WhatsApp has it. No password needed.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: palette.secondaryText.withValues(alpha: 0.75),
                       fontSize: 13,
@@ -260,7 +293,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   children: [
                     _buildVideoSplitHeroCard(context, isDark),
                     const SizedBox(height: 20),
-                    _buildBadge(context, isDark, 'Automatic 30s status segmenter'),
+                    _buildBadge(context, isDark, 'Status-length clips'),
                   ],
                 ),
               ),
@@ -290,7 +323,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Long videos are seamlessly split into 30-second clips.\nEach segment encodes cleanly.',
+                'Long videos become Status clips of up to 1:30, each sent to your chat in HD.',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: palette.secondaryText,
                       fontSize: 15,
@@ -299,7 +332,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Post clips sequentially to your WhatsApp Status in one tap.',
+                'Forward them in order to post them to Status.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: palette.secondaryText.withValues(alpha: 0.75),
                       fontSize: 13,

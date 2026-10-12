@@ -1,19 +1,10 @@
-import 'package:shared_preferences/shared_preferences.dart';
+import 'backend.dart';
 
-/// Pro entitlement state. Phase 7 treats this as a debug-mockable flag set
-/// directly by the paywall's "purchase" button; Phase 8 replaces those call
-/// sites with real Google Play Billing purchase/restore callbacks — the
-/// read side ([isPro]) doesn't change.
+/// Pro entitlement for the on-device screens. The source of truth is the
+/// backend session (spec §6.7) — it includes store purchases (via the
+/// RevenueCat webhook) plus promoter and admin grants. Offline, the last
+/// session fetched this launch is used; with none, the user is treated as
+/// Free.
 class EntitlementService {
-  static const _isProKey = 'is_pro';
-
-  Future<bool> isPro() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_isProKey) ?? false;
-  }
-
-  Future<void> setPro(bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_isProKey, value);
-  }
+  Future<bool> isPro() async => HdBackend.instance.isPro;
 }

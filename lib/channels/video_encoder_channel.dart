@@ -43,6 +43,9 @@ class VideoEncoderChannel {
   /// means no trim (the whole file) — non-default values are how the
   /// segment splitter (Phase 6) cuts one clip per encode pass.
   ///
+  /// [cloudCompatible] forces H.264 + AAC in a faststart MP4 for the
+  /// WhatsApp Cloud API (see VideoEncoder.kt).
+  ///
   /// No fps-cap parameter: VideoEncoder.kt doesn't enforce one yet (see its
   /// class doc's KNOWN GAP note) — a fps parameter here would silently do
   /// nothing on the native side, so it's left out rather than imply it works.
@@ -54,6 +57,7 @@ class VideoEncoderChannel {
     int targetVideoKbps = 0,
     int startMs = -1,
     int endMs = -1,
+    bool cloudCompatible = false,
   }) {
     return _method.invokeMethod('startEncode', {
       'inputPath': inputPath,
@@ -63,6 +67,7 @@ class VideoEncoderChannel {
       'targetVideoKbps': targetVideoKbps,
       'startMs': startMs,
       'endMs': endMs,
+      'cloudCompatible': cloudCompatible,
     });
   }
 
