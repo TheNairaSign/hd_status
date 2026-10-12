@@ -26,6 +26,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["admobAppId"] =
+            (project.findProperty("admobAppId") as String?) ?: "ca-app-pub-3940256099942544~3347511713"
     }
 
     buildTypes {
@@ -57,6 +59,11 @@ dependencies {
     implementation("androidx.media3:media3-transformer:1.4.1")
     implementation("androidx.media3:media3-effect:1.4.1")
     implementation("androidx.media3:media3-common:1.4.1")
+    // VideoEncoder.kt cloud mode: InAppMuxer's factory type lives here, and
+    // transformer only pulls it in at runtime scope.
+    implementation("androidx.media3:media3-muxer:1.4.1")
+    // InstallReferrer.kt: promoter code from the Play Install Referrer (API spec §2.1)
+    implementation("com.android.installreferrer:installreferrer:2.2")
 }
 
 flutter {

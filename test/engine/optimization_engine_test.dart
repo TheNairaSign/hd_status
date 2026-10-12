@@ -47,73 +47,59 @@ MediaInfo _image({
 void main() {
   final engine = OptimizationEngine();
 
-  test('video already at or above the quality floor passes through untouched', () {
+  test('mp4 under the size ceiling passes through untouched', () {
     final plan = engine.plan(_video(width: 1080, height: 1920));
     expect(plan.action, EncodingAction.passthrough);
   });
 
-  test('4K video already above the floor is never downscaled — passes through', () {
+  test('4K mp4 under the ceiling passes through — never downscaled', () {
     final plan = engine.plan(_video(width: 3840, height: 2160));
     expect(plan.action, EncodingAction.passthrough);
   });
 
-  test('non-mp4 container above the floor is re-encoded at its NATIVE resolution, not resized', () {
+  test('small mp4 passes through — never upscaled', () {
+    final plan = engine.plan(_video(width: 400, height: 300));
+    expect(plan.action, EncodingAction.passthrough);
+  });
+
+  test('non-mp4 container is re-encoded at its NATIVE resolution', () {
     final plan = engine.plan(_video(width: 1080, height: 1920, mimeType: 'video/quicktime'));
     expect(plan.action, EncodingAction.reencode);
-    expect(plan.targetWidth, 1080);
-    expect(plan.targetHeight, 1920);
+    expect((plan.targetWidth, plan.targetHeight), (1080, 1920));
   });
 
-  test('over-size-ceiling file above the floor is re-encoded at its NATIVE resolution, not resized', () {
-    final plan = engine.plan(_video(width: 1080, height: 1920, sizeBytes: 30 * 1024 * 1024));
-    expect(plan.action, EncodingAction.reencode);
-    expect(plan.targetWidth, 1080);
-    expect(plan.targetHeight, 1920);
-  });
-
-  test('small source video is upscaled up to the quality floor, never left small', () {
+  test('small non-mp4 video is re-encoded at its own size, not upscaled', () {
     final plan = engine.plan(_video(width: 400, height: 300, mimeType: 'video/quicktime'));
     expect(plan.action, EncodingAction.reencode);
-    // 400x300 (landscape) upscaled to cover a 1920x1080 floor: the width is
-    // the binding constraint (1920/400 = 4.8x > 1080/300 = 3.6x), so scaling
-    // by width leaves height comfortably above the floor too.
-    expect(plan.targetWidth, greaterThanOrEqualTo(1920));
-    expect(plan.targetHeight, greaterThanOrEqualTo(1080));
+    expect((plan.targetWidth, plan.targetHeight), (400, 300));
   });
 
-  test('portrait clip stored landscape with a 90 degree tag is upscaled on the DISPLAY axis, not the stored one', () {
-    // Real test clip: displays 720x1280 (portrait) but the probe reports it
-    // stored as 1280x720 (landscape) + rotation 90 — the exact case that
-    // silently produced a sideways, wrong-axis output before this test.
-    final plan = engine.plan(_video(width: 1280, height: 720, rotationDegrees: 90));
+  test('over-size-ceiling file is re-encoded at its NATIVE resolution', () {
+    final plan = engine.plan(_video(width: 1080, height: 1920, sizeBytes: 30 * 1024 * 1024));
     expect(plan.action, EncodingAction.reencode);
-    expect(plan.targetHeight, greaterThan(plan.targetWidth));
-    expect(plan.targetWidth, 1080);
-    expect(plan.targetHeight, 1920);
+    expect((plan.targetWidth, plan.targetHeight), (1080, 1920));
   });
 
-  test('image already at or above the quality floor passes through untouched', () {
-    final plan = engine.plan(_image(width: 2200, height: 3000));
-    expect(plan.action, EncodingAction.passthrough);
-  });
-
-  test('large image is never downscaled — passes through', () {
-    final plan = engine.plan(_image(width: 4000, height: 3000));
-    expect(plan.action, EncodingAction.passthrough);
-  });
-
-  test('non-jpeg image above the floor is re-encoded at its NATIVE resolution, not resized', () {
-    final plan = engine.plan(_image(width: 2200, height: 3000, mimeType: 'image/png'));
+  test('portrait clip stored landscape with a 90 degree tag keeps its DISPLAY orientation', () {
+    // Displays 720x1280 but the probe reports 1280x720 + rotation 90.
+    final plan = engine.plan(_video(width: 1280, height: 720, rotationDegrees: 90, mimeType: 'video/quicktime'));
     expect(plan.action, EncodingAction.reencode);
-    expect(plan.targetWidth, 2200);
-    expect(plan.targetHeight, 3000);
+    expect((plan.targetWidth, plan.targetHeight), (720, 1280));
   });
 
-  test('small image is upscaled up to the quality floor, never left small', () {
+  test('odd dimensions are rounded down to even for the encoder', () {
+    final plan = engine.plan(_video(width: 721, height: 1281, mimeType: 'video/quicktime'));
+    expect((plan.targetWidth, plan.targetHeight), (720, 1280));
+  });
+
+  test('any JPEG passes through untouched, large or small', () {
+    expect(engine.plan(_image(width: 4000, height: 3000)).action, EncodingAction.passthrough);
+    expect(engine.plan(_image(width: 800, height: 600)).action, EncodingAction.passthrough);
+  });
+
+  test('non-jpeg image is re-encoded at its NATIVE resolution, not upscaled', () {
     final plan = engine.plan(_image(width: 800, height: 600, mimeType: 'image/png'));
     expect(plan.action, EncodingAction.reencode);
-    expect(plan.targetWidth, greaterThanOrEqualTo(800));
-    final longestEdge = plan.targetWidth > plan.targetHeight ? plan.targetWidth : plan.targetHeight;
-    expect(longestEdge, 2200);
+    expect((plan.targetWidth, plan.targetHeight), (800, 600));
   });
 }

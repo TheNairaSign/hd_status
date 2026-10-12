@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'screens/content_screens.dart';
 import 'screens/home_screen.dart';
 import 'screens/welcome_screen.dart';
+import 'services/backend.dart';
+import 'services/billing_service.dart';
 import 'services/onboarding_service.dart';
 import 'services/quota_ledger.dart';
 import 'services/temp_storage_service.dart';
@@ -17,16 +22,16 @@ class HdStatusApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      // Follow system theme by default; no separate Settings screen exists
-      // in this MVP to override it (out of scope per the confirmed plan).
       themeMode: ThemeMode.system,
       home: const _StartupGate(),
     );
   }
 }
 
-/// Decides Welcome vs. Home on launch based on the persisted
-/// [OnboardingService] flag, per "Welcome ... never returns automatically".
+/// Launch order: Welcome (first run only) → force update (if this build is
+/// below config.app.minVersionAndroid) → any policy versions not yet
+/// accepted (spec §7.2) → Home. The backend starts in parallel with
+/// Welcome; if it's unreachable the app still opens Home in offline mode.
 class _StartupGate extends StatefulWidget {
   const _StartupGate();
 
@@ -36,30 +41,77 @@ class _StartupGate extends StatefulWidget {
 
 class _StartupGateState extends State<_StartupGate> {
   final _onboarding = OnboardingService();
+  final _backend = HdBackend.instance;
+  late final Future<void> _backendReady;
+
   bool? _seenWelcome;
+  bool _checkedPolicies = false;
+
+  /// Home doesn't wait on a slow network for long: after this the gate
+  /// opens Home in offline mode, and banners/policies catch up when the
+  /// server answers.
+  bool _gaveUpWaiting = false;
+  Timer? _waitTimer;
 
   @override
   void initState() {
     super.initState();
+    _backendReady = BillingService.instance.configure().then((_) => _backend.start());
+    _backend.addListener(_onBackend);
     _onboarding.hasSeenWelcome().then((seen) {
-      if (mounted) setState(() => _seenWelcome = seen);
+      if (!mounted) return;
+      setState(() => _seenWelcome = seen);
+      if (seen) _afterWelcome();
     });
-    // Fire-and-forget startup robustness (plan Phase 9): a reservation left
-    // over from a killed process is always stale on a fresh launch, and
-    // share-output files older than 24h are past their sharing grace period.
+    // A reservation left over from a killed process is always stale on a
+    // fresh launch, and share-output files older than 24h are past their
+    // sharing grace period.
     QuotaLedger().clearStaleReservations();
     TempStorageService().cleanupOldShareFiles();
   }
 
-  void _goHome() => setState(() => _seenWelcome = true);
+  @override
+  void dispose() {
+    _waitTimer?.cancel();
+    _backend.removeListener(_onBackend);
+    super.dispose();
+  }
+
+  void _onBackend() {
+    if (_backend.status != BackendStatus.starting) _waitTimer?.cancel();
+    if (mounted) setState(() {});
+  }
+
+  void _goHome() {
+    setState(() => _seenWelcome = true);
+    _afterWelcome();
+  }
+
+  Future<void> _afterWelcome() async {
+    if (_backend.status == BackendStatus.starting) {
+      _waitTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted) setState(() => _gaveUpWaiting = true);
+      });
+    }
+    await _backendReady;
+    if (!mounted || _backend.needsForceUpdate) return;
+    final pending = await _backend.pendingPolicies();
+    for (final page in pending) {
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => PolicyUpdateScreen(page: page), fullscreenDialog: true),
+      );
+    }
+    if (mounted) setState(() => _checkedPolicies = true);
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (_seenWelcome == null) {
-      return const Scaffold(body: SizedBox.shrink());
-    }
-    if (_seenWelcome == false) {
-      return WelcomeScreen(onDone: _goHome);
+    if (_seenWelcome == null) return const Scaffold(body: SizedBox.shrink());
+    if (_seenWelcome == false) return WelcomeScreen(onDone: _goHome);
+    if (_backend.needsForceUpdate) return const ForceUpdateScreen();
+    if (!_checkedPolicies && !_gaveUpWaiting && _backend.status == BackendStatus.starting) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return const HomeScreen();
   }

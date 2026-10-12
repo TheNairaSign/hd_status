@@ -12,12 +12,13 @@ import '../services/quota_ledger.dart';
 import '../services/share_paths.dart';
 import '../services/storage_check_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hd_widgets.dart';
 import '../widgets/primary_button.dart';
 import 'result_screen.dart';
 
-/// S05 Processing. Only reached for a real re-encode.
-/// Displays a modern, rich optimization progress screen with media thumbnail preview,
-/// real-time progress indicators, stage checklist, and quota safeguards.
+/// S05 Processing ("Share without HD"). Only reached for a real re-encode,
+/// which never changes resolution (see OptimizationEngine). Uses the same
+/// 2.0 Preparing layout as the HD flow.
 class ProcessingScreen extends StatefulWidget {
   const ProcessingScreen({super.key, required this.mediaInfo, required this.plan});
 
@@ -28,56 +29,55 @@ class ProcessingScreen extends StatefulWidget {
   State<ProcessingScreen> createState() => _ProcessingScreenState();
 }
 
-class _ProcessingScreenState extends State<ProcessingScreen> with SingleTickerProviderStateMixin {
+class _ProcessingScreenState extends State<ProcessingScreen> {
+  static const _reading = 0;
+  static const _encoding = 1;
+  static const _checking = 2;
+
   final _ledger = QuotaLedger();
   final _videoEncoder = VideoEncoderChannel();
   StreamSubscription<EncodeEvent>? _sub;
-  late AnimationController _pulseController;
   Timer? _imageProgressTicker;
 
   double _progress = 0;
-  String _stage = 'Preparing';
+  int _stageIndex = _reading;
   bool _reserved = false;
   bool _failed = false;
   bool _cancelled = false;
   String? _errorMessage;
 
+  bool get _isVideo => widget.mediaInfo.type == MediaType.video;
+
   @override
   void initState() {
     super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1500),
-    )..repeat(reverse: true);
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
   }
 
   @override
   void dispose() {
-    _pulseController.dispose();
     _imageProgressTicker?.cancel();
     _sub?.cancel();
     super.dispose();
   }
 
   Future<void> _start() async {
-    if (widget.mediaInfo.type == MediaType.image) {
-      await _runImage();
-    } else {
+    if (_isVideo) {
       await _runVideo();
+    } else {
+      await _runImage();
     }
   }
 
   Future<void> _runImage() async {
     setState(() {
-      _stage = 'Optimizing photo';
+      _stageIndex = _encoding;
       _progress = 0.05;
     });
 
     // ImageProcessor.optimize() has no real progress stream (it's a single
-    // background-isolate call, not a step-by-step native encode) — this
-    // eases the displayed value toward 90% so the UI visibly moves instead
-    // of sitting at one fixed number, then jumps to 100% on completion.
+    // background-isolate call) — ease the displayed value toward 90% so the
+    // UI visibly moves, then complete on success.
     _imageProgressTicker = Timer.periodic(const Duration(milliseconds: 150), (_) {
       if (!mounted) return;
       setState(() => _progress += (0.9 - _progress) * 0.15);
@@ -87,7 +87,6 @@ class _ProcessingScreenState extends State<ProcessingScreen> with SingleTickerPr
       final outputPath = await ImageProcessor().optimize(widget.mediaInfo.filePath);
       _imageProgressTicker?.cancel();
       if (_cancelled) return;
-      if (mounted) setState(() => _progress = 1.0);
       _goToResult(outputPath, File(outputPath).lengthSync());
     } catch (e) {
       _imageProgressTicker?.cancel();
@@ -99,7 +98,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> with SingleTickerPr
   Future<void> _runVideo() async {
     final hasSpace = await StorageCheckService().hasEnoughSpaceFor(widget.mediaInfo.sizeBytes);
     if (!hasSpace) {
-      _fail('There isn\'t enough space to finish. Free up some storage and try again.');
+      _fail("There isn't enough space to finish. Free up some storage and try again.");
       return;
     }
 
@@ -110,19 +109,14 @@ class _ProcessingScreenState extends State<ProcessingScreen> with SingleTickerPr
     }
     _reserved = true;
 
-    setState(() => _stage = 'Preparing your video');
     final outputPath = await SharePaths.newOutputPath('mp4');
 
     _sub = _videoEncoder.events.listen((event) {
       switch (event) {
         case EncodeProgress(:final progress):
           setState(() {
-            _progress = progress;
-            _stage = progress < 0.3
-                ? 'Analyzing video streams'
-                : progress < 0.85
-                    ? 'Encoding HD Status output'
-                    : 'Finalizing optimization';
+            _stageIndex = _encoding;
+            _progress = 0.05 + progress * 0.85;
           });
         case EncodeCompleted(:final outputPath):
           _onVideoCompleted(outputPath);
@@ -159,15 +153,23 @@ class _ProcessingScreenState extends State<ProcessingScreen> with SingleTickerPr
 
   void _goToResult(String outputPath, int sizeBytes) {
     if (!mounted) return;
+    setState(() {
+      _stageIndex = _checking;
+      _progress = 1.0;
+    });
+    if (sizeBytes <= 0) {
+      _fail(_isVideo ? "We couldn't prepare this video." : "We couldn't prepare this photo.");
+      return;
+    }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => ResultScreen(
           output: ShareOutput(
             filePath: outputPath,
             fileName: outputPath.split('/').last,
-            mimeType: widget.mediaInfo.type == MediaType.image ? 'image/jpeg' : 'video/mp4',
+            mimeType: _isVideo ? 'video/mp4' : 'image/jpeg',
             sizeBytes: sizeBytes,
-            isVideo: widget.mediaInfo.type == MediaType.video,
+            isVideo: _isVideo,
           ),
         ),
       ),
@@ -186,363 +188,87 @@ class _ProcessingScreenState extends State<ProcessingScreen> with SingleTickerPr
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Cancel optimization?'),
-        content: const Text('Cancelling will stop processing. Your video allowance will be preserved.'),
+        title: Text(_isVideo ? 'Stop preparing this video?' : 'Stop preparing this photo?'),
+        content: Text(_isVideo
+            ? "Your video allowance won't be used."
+            : 'You can choose it again any time.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep optimizing')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep going')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Stop')),
         ],
       ),
     );
-    if (confirmed == true) {
-      _cancelled = true;
-      _imageProgressTicker?.cancel();
-      await _sub?.cancel();
-      await _videoEncoder.cancelEncode();
-      if (_reserved) {
-        await _ledger.release(QuotaKind.video);
-        _reserved = false;
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Cancelled. Your video allowance hasn't changed.")),
-        );
-      }
-      return true;
+    if (confirmed != true) return false;
+
+    _cancelled = true;
+    _imageProgressTicker?.cancel();
+    await _sub?.cancel();
+    await _videoEncoder.cancelEncode();
+    if (_reserved) {
+      await _ledger.release(QuotaKind.video);
+      _reserved = false;
     }
-    return false;
+    return true;
+  }
+
+  Future<void> _cancel() async {
+    final navigator = Navigator.of(context);
+    if (await _confirmCancel()) navigator.pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.appPalette;
-    final textTheme = Theme.of(context).textTheme;
-
     return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        final navigator = Navigator.of(context);
-        if (await _confirmCancel()) {
-          navigator.pop();
-        }
+      canPop: _failed,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _cancel();
       },
       child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Optimizing Status'),
-          automaticallyImplyLeading: false,
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.close_rounded),
-              onPressed: () async {
-                final navigator = Navigator.of(context);
-                if (await _confirmCancel()) {
-                  navigator.pop();
-                }
-              },
-            ),
-          ],
-        ),
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.screenPadding),
-            child: _failed ? _buildError(context, textTheme, palette) : _buildProgress(context, textTheme, palette),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
+            child: _failed ? _buildError(context) : _buildProgress(context),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildProgress(BuildContext context, TextTheme textTheme, AppPaletteExtension palette) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isVideo = widget.mediaInfo.type == MediaType.video;
-    final percentInt = (_progress * 100).clamp(0, 100).toInt();
-
-    return Column(
-      children: [
-        const SizedBox(height: 12),
-
-        // Hero Preview Card with Animated Pulsing Border & Progress Badge
-        Center(
-          child: AnimatedBuilder(
-            animation: _pulseController,
-            builder: (context, child) {
-              final glowOpacity = 0.2 + (_pulseController.value * 0.3);
-              return Container(
-                width: 210,
-                height: 210,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(28),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Theme.of(context).colorScheme.primary.withValues(alpha: glowOpacity),
-                      blurRadius: 24,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: child,
-              );
-            },
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(28),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Media Thumbnail
-                  _buildPreviewImage(context),
-
-                  // Translucent Processing Overlay
-                  Container(
-                    color: Colors.black.withValues(alpha: 0.35),
-                  ),
-
-                  // Center Circular Progress Ring & Percentage
-                  Center(
-                    child: SizedBox(
-                      width: 84,
-                      height: 84,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          SizedBox(
-                            width: 84,
-                            height: 84,
-                            child: CircularProgressIndicator(
-                              value: _progress > 0 ? _progress : null,
-                              strokeWidth: 5,
-                              color: Theme.of(context).colorScheme.primary,
-                              backgroundColor: Colors.white.withValues(alpha: 0.2),
-                            ),
-                          ),
-                          Container(
-                            width: 68,
-                            height: 68,
-                            decoration: const BoxDecoration(
-                              color: Colors.black54,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Center(
-                              child: Text(
-                                '$percentInt%',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Top Media Type Tag
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.6),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        isVideo ? 'HD VIDEO' : 'HD PHOTO',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 28),
-
-        // Stage Title & Subtitle
-        Text(
-          _stage,
-          style: textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-            fontSize: 22,
-          ),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Applying optimal WhatsApp encoding parameters',
-          style: textTheme.bodySmall?.copyWith(color: palette.secondaryText),
-          textAlign: TextAlign.center,
-        ),
-
-        const SizedBox(height: 20),
-
-        // Thick Custom Progress Bar
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(
-            value: _progress > 0 ? _progress : null,
-            minHeight: 8,
-            color: Theme.of(context).colorScheme.primary,
-            backgroundColor: isDark
-                ? Colors.white.withValues(alpha: 0.1)
-                : palette.border,
-          ),
-        ),
-
-        const SizedBox(height: 24),
-
-        // Encoding Preset Technical Detail Card
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1C2622) : const Color(0xFFF5F7F6),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: palette.border),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _buildMetricTile(
-                context,
-                label: 'Resolution',
-                value: '${widget.plan.targetWidth}×${widget.plan.targetHeight}',
-              ),
-              Container(width: 1, height: 28, color: palette.border),
-              _buildMetricTile(
-                context,
-                label: 'Format',
-                value: isVideo ? 'H.264 MP4' : 'JPEG HD',
-              ),
-              Container(width: 1, height: 28, color: palette.border),
-              _buildMetricTile(
-                context,
-                label: 'Target',
-                value: 'WhatsApp HD',
-              ),
-            ],
-          ),
-        ),
-
-        const Spacer(),
-
-        // Keep App Open Safety Notice
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.05)
-                : palette.border.withValues(alpha: 0.3),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.lock_clock_rounded,
-                size: 16,
-                color: palette.secondaryText,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Keep HD Status open while processing',
-                style: textTheme.bodySmall?.copyWith(
-                  color: palette.secondaryText,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 14),
-
-        // Cancel Action Button
-        SecondaryButton(
-          label: 'Cancel Optimization',
-          onPressed: () async {
-            final navigator = Navigator.of(context);
-            if (await _confirmCancel()) {
-              navigator.pop();
-            }
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPreviewImage(BuildContext context) {
+  Widget _buildProgress(BuildContext context) {
     final info = widget.mediaInfo;
-    final fileExists = File(info.filePath).existsSync();
-    final hasThumb = info.thumbnailPath != null && File(info.thumbnailPath!).existsSync();
+    final w = widget.plan.targetWidth;
+    final h = widget.plan.targetHeight;
+    final size = w > 0 && h > 0 ? '$w×$h' : 'original size';
+    final encodeLabel = _isVideo ? 'Encoding H.264 for WhatsApp' : 'Converting to JPEG';
 
-    if (info.type == MediaType.image && fileExists) {
-      return Image.file(File(info.filePath), cacheWidth: 600, fit: BoxFit.cover);
-    } else if (info.type == MediaType.video && hasThumb) {
-      return Image.file(File(info.thumbnailPath!), cacheWidth: 600, fit: BoxFit.cover);
-    }
-
-    return Container(
-      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
-      child: Center(
-        child: Icon(
-          info.type == MediaType.video ? Icons.movie_rounded : Icons.photo_rounded,
-          size: 54,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-      ),
+    return PreparingView(
+      thumbPath: _isVideo ? info.thumbnailPath : info.filePath,
+      isVideo: _isVideo,
+      title: encodeLabel,
+      subtitle: _isVideo ? 'For WhatsApp · H.264 · $size' : 'For WhatsApp · JPEG · $size',
+      steps: [_isVideo ? 'Reading video' : 'Reading photo', encodeLabel, 'Checking the file'],
+      stageIndex: _stageIndex,
+      progress: _progress > 0 ? _progress : null,
+      onCancel: _cancel,
     );
   }
 
-  Widget _buildMetricTile(BuildContext context, {required String label, required String value}) {
+  Widget _buildError(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final palette = context.appPalette;
-
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: textTheme.bodySmall?.copyWith(
-            color: palette.secondaryText,
-            fontSize: 11,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildError(BuildContext context, TextTheme textTheme, AppPaletteExtension palette) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(Icons.error_outline_rounded, color: Theme.of(context).colorScheme.error, size: 54),
+        const Spacer(flex: 3),
+        Icon(Icons.error_outline_rounded, color: Theme.of(context).colorScheme.error, size: 44),
         const SizedBox(height: AppSpacing.lg),
         Text(
           _errorMessage ?? 'Something went wrong',
-          textAlign: TextAlign.center,
-          style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
         ),
-        const SizedBox(height: AppSpacing.xl),
-        PrimaryButton(
-          label: 'Choose another file',
-          onPressed: () => Navigator.of(context).pop(),
+        const Spacer(flex: 4),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          child: PrimaryButton(label: 'Choose another file', onPressed: () => Navigator.of(context).pop()),
         ),
       ],
     );
