@@ -32,9 +32,15 @@ class ApiConfig {
     defaultValue: 'ca-app-pub-3940256099942544/5224354917',
   );
 
-  /// The backend's DEV_ROUTES (/dev/inbound, /dev/ad-reward). Only honoured
-  /// in debug builds — spec §11: "Don't ship calls to them."
-  static const devRoutes = kDebugMode && bool.fromEnvironment('HD_DEV_ROUTES');
+  /// The backend's DEV_ROUTES (/dev/inbound, /dev/ad-reward), spec §11.
+  ///
+  /// The dev backend doesn't receive Meta's webhook, so connecting goes
+  /// through POST /dev/inbound and ad rewards through POST /dev/ad-reward.
+  /// On by default in debug builds; off by default in release, and only
+  /// turned on there for tester builds against the dev backend:
+  ///   flutter build apk --release --dart-define=HD_DEV_ROUTES=true
+  /// A store build must never set it.
+  static const devRoutes = bool.fromEnvironment('HD_DEV_ROUTES', defaultValue: kDebugMode);
 
   /// Google Play's subscription management page (spec §9: remind
   /// subscribers to cancel in the store).

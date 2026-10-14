@@ -24,6 +24,14 @@ class BillingService {
 
   Future<void> configure() async {
     if (_configured || !Platform.isAndroid || ApiConfig.revenueCatAndroidKey.isEmpty) return;
+    // RevenueCat's SDK deliberately shows "This app is using a test API
+    // key" and closes the app when a Test Store key (test_…) is used in a
+    // release build. Refuse it here so a tester release degrades to
+    // "purchases aren't set up" instead of closing on launch.
+    if (!kDebugMode && ApiConfig.revenueCatAndroidKey.startsWith('test_')) {
+      debugPrint('RevenueCat: Test Store key ignored in a release build');
+      return;
+    }
     try {
       await Purchases.setLogLevel(kDebugMode ? LogLevel.debug : LogLevel.warn);
       await Purchases.configure(PurchasesConfiguration(ApiConfig.revenueCatAndroidKey));

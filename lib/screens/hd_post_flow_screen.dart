@@ -13,6 +13,7 @@ import '../services/backend.dart';
 import '../services/status_share_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
+import '../widgets/dev_connect.dart';
 import '../widgets/primary_button.dart';
 
 enum _Phase { preparing, connect, waiting, connected, unlock, unlocking, sending, ready, failed, limit, unavailable }
@@ -424,15 +425,30 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
     }
   }
 
-  Future<void> _simulateInbound() async {
-    final text = _reconnecting ? 'Hi HD Status, reconnect me' : (_link?.prefilledText ?? '');
+  /// Dev backend only: POST /dev/inbound with the user's number and the
+  /// same text WhatsApp would have delivered, then check the session as
+  /// usual (spec §11.1).
+  Future<void> _devConnect(String phone) async {
+    String text;
+    if (_reconnecting) {
+      text = 'Hi HD Status, reconnect me';
+    } else {
+      if (_link == null || (_link!.expiresAt?.isBefore(DateTime.now()) ?? true)) await _loadLink();
+      final link = _link;
+      if (link == null) return;
+      text = link.prefilledText;
+    }
     try {
-      await _backend.api.devInbound(from: '+2348012345678', text: text);
-      _set(() => _phase = _Phase.waiting);
-      unawaited(_startPolling());
+      await _backend.devInbound(phone: phone, text: text);
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      return;
     }
+    _set(() {
+      _phase = _Phase.waiting;
+      _waitFailed = false;
+    });
+    unawaited(_startPolling());
   }
 
   // --------------------------------------------------------------- unlock
@@ -684,19 +700,24 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
                   : 'The message is already typed. The code in it expires after 15 minutes.'),
               const _Bullet(
                   "WhatsApp lets us send to you for 24 hours after your last message to us. We'll remind you to reconnect."),
-              if (ApiConfig.devRoutes) ...[
-                const SizedBox(height: AppSpacing.md),
-                TextButton(onPressed: _simulateInbound, child: const Text('Dev: simulate the WhatsApp message')),
-              ],
             ],
           ),
         ),
-        _bottom([
-          PrimaryButton(
-            label: 'Open WhatsApp and send',
-            onPressed: (_linkLoading && !_reconnecting) ? null : _openWhatsApp,
-          ),
-        ]),
+        if (ApiConfig.devRoutes)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.sm),
+            child: DevConnectPanel(
+              label: _reconnecting ? 'Reconnect' : 'Connect',
+              onConnect: _devConnect,
+            ),
+          )
+        else
+          _bottom([
+            PrimaryButton(
+              label: 'Open WhatsApp and send',
+              onPressed: (_linkLoading && !_reconnecting) ? null : _openWhatsApp,
+            ),
+          ]),
       ],
     );
   }
@@ -754,13 +775,16 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
           ),
         ),
         _bottom([
-          if (_waitFailed) ...[
+          if (ApiConfig.devRoutes) ...[
+            if (_waitFailed) ...[
+              PrimaryButton(label: 'Try again', onPressed: () => _set(() => _phase = _Phase.connect)),
+              SecondaryButton(label: 'Check again', onPressed: _startPolling),
+            ],
+          ] else if (_waitFailed) ...[
             PrimaryButton(label: 'Open WhatsApp again', onPressed: _openWhatsApp),
             SecondaryButton(label: 'Check again', onPressed: _startPolling),
           ] else
             OutlineActionButton(label: 'Open WhatsApp again', onPressed: _openWhatsApp),
-          if (ApiConfig.devRoutes)
-            TextButton(onPressed: _simulateInbound, child: const Text('Dev: simulate the WhatsApp message')),
         ]),
       ],
     );

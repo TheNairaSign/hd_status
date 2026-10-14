@@ -35,6 +35,7 @@ class HdBackend extends ChangeNotifier {
   static const _tokenKey = 'hd_install_token';
   static const _pendingCodeKey = 'hd_pending_referral_code';
   static const _acceptedPrefix = 'hd_policy_accepted_';
+  static const _devPhoneKey = 'hd_dev_phone';
 
   final FlutterSecureStorage _storage;
   late final HdApi api;
@@ -251,6 +252,21 @@ class HdBackend extends ChangeNotifier {
 
   /// What the most recent [pollSession] saw.
   PollReport? lastPoll;
+
+  // ---- Dev-only linking (spec §11.1) ----
+
+  /// The number last used with [devInbound], so reconnects don't ask again.
+  Future<String?> devPhone() async => (await SharedPreferences.getInstance()).getString(_devPhoneKey);
+
+  /// Stands in for Meta's webhook on the dev backend: tells the server
+  /// [phone] sent [text] to the bot. A link-code text links this install;
+  /// any other text refreshes the 24h window.
+  Future<void> devInbound({required String phone, required String text}) async {
+    assert(ApiConfig.devRoutes, 'dev routes are off in this build');
+    await (await SharedPreferences.getInstance()).setString(_devPhoneKey, phone);
+    ApiLog.instance.note('POST /dev/inbound as $phone: "$text"');
+    await api.devInbound(from: phone, text: text);
+  }
 
   /// Spec §3.3: the link to re-open the 24h window. Falls back to a plain
   /// chat link if the session didn't include one.

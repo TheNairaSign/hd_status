@@ -7,3 +7,23 @@
 -keep class androidx.media3.transformer.** { *; }
 -keep class androidx.media3.effect.** { *; }
 -dontwarn androidx.media3.**
+
+# Room creates each database's generated *_Impl class by name through its
+# no-arg constructor. WorkManager 2.7.0 (pulled in by the AdMob/RevenueCat
+# SDKs) ships Room 2.2.5, whose consumer rules don't stop R8's full mode
+# from deleting that constructor, so release builds crashed at launch with
+# "Failed to create an instance of androidx.work.impl.WorkDatabase"
+# (WorkManager initialises from a startup ContentProvider, before any app
+# code runs). Debug builds don't shrink, so it never showed there.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.impl.WorkDatabase_Impl { <init>(); }
+
+# Room creates each database's generated *_Impl class by name through its
+# no-arg constructor. WorkManager 2.7.0 (pulled in by the AdMob/RevenueCat
+# SDKs) ships Room 2.2.5, whose consumer rules don't stop R8's full mode
+# from deleting that constructor, so release builds crashed at launch with
+# "Failed to create an instance of androidx.work.impl.WorkDatabase"
+# (WorkManager initialises from a startup ContentProvider, before any app
+# code runs). Debug builds don't shrink, so it never showed there.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.impl.WorkDatabase_Impl { <init>(); }

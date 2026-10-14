@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'api_config.dart';
+
 /// One request/response pair, for debugging what the backend returns.
 class ApiLogEntry {
   ApiLogEntry({
@@ -34,16 +36,19 @@ class ApiLogEntry {
 }
 
 /// Console log of API traffic (`flutter run` output / logcat, prefixed
-/// `[HD API]`). Debug builds only — release builds print nothing, and the
-/// install token is never printed (only bodies). Nothing is shown in the UI.
+/// `[HD API]`). On in debug builds and in tester releases built with dev
+/// routes; store releases print nothing. The install token is never
+/// printed (only bodies). Nothing is shown in the UI.
 class ApiLog {
   ApiLog._();
   static final instance = ApiLog._();
 
   static const _maxBody = 4000;
 
+  static const _enabled = kDebugMode || ApiConfig.devRoutes;
+
   void record(ApiLogEntry entry) {
-    if (!kDebugMode) return;
+    if (!_enabled) return;
     final buffer = StringBuffer('[HD API] ${entry.summary}');
     if (entry.requestBody != null) buffer.write('\n[HD API]   → ${entry.requestBody}');
     if (entry.responseBody != null) {
@@ -56,7 +61,7 @@ class ApiLog {
 
   /// A free-form debug line (e.g. polling progress).
   void note(String message) {
-    if (kDebugMode) debugPrint('[HD API] $message');
+    if (_enabled) debugPrint('[HD API] $message');
   }
 
   /// Pretty-prints JSON when possible and truncates huge bodies.

@@ -22,6 +22,13 @@ import 'settings_screen.dart';
 
 enum _Filter { all, photos, videos }
 
+/// Gallery order. Only orders the system media store can apply across the
+/// whole library (so paging stays correct) — no size or length sorting.
+enum _Sort { newest, oldest, recentlyEdited }
+
+/// Video length relative to one Status clip ([kSegmentSeconds]).
+enum _Length { any, fitsOneStatus, needsSplitting }
+
 /// S02 Home (HD Status 2.0): gallery-first. Tapping a photo or video goes
 /// straight to Post confirm (or Long video); "Select" picks several to send
 /// as a run. Server state (announcement, maintenance, reconnect, region)
@@ -50,6 +57,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _loading = false;
   bool _hasMore = true;
   _Filter _filter = _Filter.all;
+  _Sort _sort = _Sort.newest;
+  _Length _length = _Length.any;
+
+  /// Album id to show, or null for everything.
+  String? _albumId;
+  List<AssetPathEntity> _albums = const [];
+
+  /// Bumped on every reload so a page still loading for the previous
+  /// sort/filter can't append into the new list.
+  int _generation = 0;
 
   bool _selecting = false;
   final List<AssetEntity> _selected = [];
@@ -114,14 +131,50 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _Filter.videos => RequestType.video,
       };
 
+  /// Sort + video-length filter, applied by the media store itself.
+  FilterOptionGroup get _filterOptions {
+    final duration = switch (_length) {
+      _Length.any => const DurationConstraint(),
+      _Length.fitsOneStatus => const DurationConstraint(max: Duration(seconds: kSegmentSeconds)),
+      _Length.needsSplitting => const DurationConstraint(min: Duration(seconds: kSegmentSeconds + 1)),
+    };
+    return FilterOptionGroup(
+      videoOption: FilterOption(durationConstraint: duration),
+      orders: [
+        OrderOption(
+          type: _sort == _Sort.recentlyEdited ? OrderOptionType.updateDate : OrderOptionType.createDate,
+          asc: _sort == _Sort.oldest,
+        ),
+      ],
+    );
+  }
+
+  /// A length filter only means something for videos.
+  RequestType get _effectiveType => _length == _Length.any ? _requestType : RequestType.video;
+
+  bool get _filtersActive => _albumId != null || _length != _Length.any;
+
   Future<void> _reload() async {
-    final paths = await PhotoManager.getAssetPathList(onlyAll: true, type: _requestType);
-    if (!mounted) return;
+    final generation = ++_generation;
+    final paths = await PhotoManager.getAssetPathList(
+      type: _effectiveType,
+      filterOption: _filterOptions,
+    );
+    if (!mounted || generation != _generation) return;
+    final all = paths.where((p) => p.isAll).firstOrNull ?? paths.firstOrNull;
+    AssetPathEntity? album = all;
+    if (_albumId != null) {
+      album = paths.where((p) => p.id == _albumId).firstOrNull;
+      // The album may have nothing of the current type; fall back to all.
+      if (album == null) _albumId = null;
+      album ??= all;
+    }
     setState(() {
-      _album = paths.isEmpty ? null : paths.first;
+      _albums = paths.where((p) => !p.isAll).toList();
+      _album = album;
       _assets.clear();
       _page = 0;
-      _hasMore = paths.isNotEmpty;
+      _hasMore = album != null;
     });
     await _loadMore();
   }
@@ -129,10 +182,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _loadMore() async {
     final album = _album;
     if (_loading || !_hasMore || album == null) return;
+    final generation = _generation;
     _loading = true;
     try {
       final batch = await album.getAssetListPaged(page: _page, size: _pageSize);
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _assets.addAll(batch);
         _page++;
@@ -435,9 +489,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _filterRow(BuildContext context) {
+    final palette = context.appPalette;
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+
     Widget chip(_Filter f, String label) {
       final selected = _filter == f;
-      final primary = Theme.of(context).colorScheme.onSurface;
       return Padding(
         padding: const EdgeInsets.only(right: AppSpacing.sm),
         child: ChoiceChip(
@@ -448,31 +504,222 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             setState(() => _filter = f);
             _reload();
           },
-          selectedColor: primary,
+          selectedColor: onSurface,
           labelStyle: TextStyle(
             color: selected ? Theme.of(context).scaffoldBackgroundColor : null,
             fontWeight: FontWeight.w500,
           ),
-          shape: StadiumBorder(side: BorderSide(color: context.appPalette.border)),
+          shape: StadiumBorder(side: BorderSide(color: palette.border)),
         ),
       );
     }
 
-    return Row(
+    Widget tool(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
+      final color = active ? Theme.of(context).colorScheme.primary : onSurface;
+      return TextButton.icon(
+        onPressed: onTap,
+        icon: Icon(icon, size: 18, color: color),
+        label: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontWeight: FontWeight.w600, color: color, fontSize: 13),
+        ),
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          minimumSize: const Size(0, 40),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      );
+    }
+
+    final activeCount = (_albumId != null ? 1 : 0) + (_length != _Length.any ? 1 : 0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        chip(_Filter.all, 'All'),
-        chip(_Filter.photos, 'Photos'),
-        chip(_Filter.videos, 'Videos'),
-        const Spacer(),
-        TextButton(
-          onPressed: () => setState(() {
-            _selecting = !_selecting;
-            _selected.clear();
-          }),
-          child: Text(_selecting ? 'Cancel' : 'Select', style: const TextStyle(fontWeight: FontWeight.w600)),
+        // Videos is implied by a length filter, so the type chips step aside.
+        if (_length == _Length.any)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                chip(_Filter.all, 'All'),
+                chip(_Filter.photos, 'Photos'),
+                chip(_Filter.videos, 'Videos'),
+              ],
+            ),
+          ),
+        const SizedBox(height: AppSpacing.xs),
+        Row(
+          children: [
+            // Sort/Filter take whatever room Browse files and Select leave,
+            // and ellipsize there (long label, large system font) instead
+            // of pushing the row off-screen.
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(child: tool(Icons.swap_vert_rounded, _sortLabel(_sort), _showSortSheet)),
+                  Flexible(
+                    child: tool(
+                      Icons.tune_rounded,
+                      activeCount == 0 ? 'Filter' : 'Filter · $activeCount',
+                      _showFilterSheet,
+                      active: activeCount > 0,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            tool(Icons.folder_open_rounded, 'Browse files', _opening ? () {} : _browseFiles),
+            TextButton(
+              onPressed: () => setState(() {
+                _selecting = !_selecting;
+                _selected.clear();
+              }),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 40),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(_selecting ? 'Cancel' : 'Select', style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          ],
         ),
       ],
     );
+  }
+
+  String _sortLabel(_Sort s) => switch (s) {
+        _Sort.newest => 'Newest',
+        _Sort.oldest => 'Oldest',
+        _Sort.recentlyEdited => 'Edited',
+      };
+
+  Future<void> _showSortSheet() async {
+    final picked = await showModalBottomSheet<_Sort>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(AppSpacing.screenPadding, AppSpacing.lg, AppSpacing.screenPadding, AppSpacing.sm),
+              child: Eyebrow('Sort by'),
+            ),
+            for (final s in _Sort.values)
+              ListTile(
+                title: Text(switch (s) {
+                  _Sort.newest => 'Newest first',
+                  _Sort.oldest => 'Oldest first',
+                  _Sort.recentlyEdited => 'Recently edited',
+                }),
+                trailing: s == _sort ? Icon(Icons.check_rounded, color: Theme.of(ctx).colorScheme.primary) : null,
+                onTap: () => Navigator.pop(ctx, s),
+              ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || picked == _sort) return;
+    setState(() => _sort = picked);
+    _reload();
+  }
+
+  Future<void> _showFilterSheet() async {
+    var albumId = _albumId;
+    var length = _length;
+    final applied = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final primary = Theme.of(ctx).colorScheme.primary;
+          Widget option(String title, bool selected, VoidCallback onTap, {String? subtitle}) => ListTile(
+                dense: true,
+                title: Text(title),
+                subtitle: subtitle == null ? null : Text(subtitle),
+                trailing: selected ? Icon(Icons.check_rounded, color: primary) : null,
+                onTap: onTap,
+              );
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.6,
+            maxChildSize: 0.9,
+            builder: (ctx, controller) => SafeArea(
+              child: Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      controller: controller,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(AppSpacing.screenPadding, AppSpacing.lg, AppSpacing.screenPadding, AppSpacing.xs),
+                          child: Eyebrow('Video length'),
+                        ),
+                        option('Any length', length == _Length.any, () => setSheet(() => length = _Length.any)),
+                        option(
+                          'Fits one Status',
+                          length == _Length.fitsOneStatus,
+                          () => setSheet(() => length = _Length.fitsOneStatus),
+                          subtitle: 'Up to ${formatClock(const Duration(seconds: kSegmentSeconds))}',
+                        ),
+                        option(
+                          'Long videos',
+                          length == _Length.needsSplitting,
+                          () => setSheet(() => length = _Length.needsSplitting),
+                          subtitle: 'Over ${formatClock(const Duration(seconds: kSegmentSeconds))}, split into Status clips',
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(AppSpacing.screenPadding, AppSpacing.lg, AppSpacing.screenPadding, AppSpacing.xs),
+                          child: Eyebrow('Album'),
+                        ),
+                        option('All albums', albumId == null, () => setSheet(() => albumId = null)),
+                        for (final a in _albums)
+                          option(a.name, albumId == a.id, () => setSheet(() => albumId = a.id)),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(AppSpacing.screenPadding, AppSpacing.sm, AppSpacing.screenPadding, AppSpacing.sm),
+                    child: Row(
+                      children: [
+                        TextButton(
+                          onPressed: () => setSheet(() {
+                            albumId = null;
+                            length = _Length.any;
+                          }),
+                          child: const Text('Reset'),
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(child: PrimaryButton(label: 'Show results', onPressed: () => Navigator.pop(ctx, true))),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (applied != true) return;
+    if (albumId == _albumId && length == _length) return;
+    setState(() {
+      _albumId = albumId;
+      _length = length;
+    });
+    _reload();
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _albumId = null;
+      _length = _Length.any;
+    });
+    _reload();
   }
 
   List<Widget> _gallery(BuildContext context) {
@@ -536,9 +783,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: Column(
               children: [
                 const SizedBox(height: AppSpacing.xl),
-                Text('No photos or videos yet', style: TextStyle(color: context.appPalette.secondaryText)),
+                Text(
+                  _filtersActive ? 'Nothing matches these filters' : 'No photos or videos yet',
+                  style: TextStyle(color: context.appPalette.secondaryText),
+                ),
                 const SizedBox(height: AppSpacing.md),
-                OutlineActionButton(label: 'Browse files', onPressed: _browseFiles),
+                if (_filtersActive)
+                  OutlineActionButton(label: 'Clear filters', onPressed: _clearFilters)
+                else
+                  OutlineActionButton(label: 'Browse files', onPressed: _browseFiles),
               ],
             ),
           ),

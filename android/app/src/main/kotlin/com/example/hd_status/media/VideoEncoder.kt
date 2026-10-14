@@ -38,7 +38,7 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.InAppMuxer
+import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
@@ -76,8 +76,8 @@ class VideoEncoder(private val context: Context) {
      *   muxer, which writes the moov atom at the front (faststart); the
      *   framework MediaMuxer writes it at the end.
      *
-     *   Profile caveat: the spec asks for H.264 Main/Baseline. Media3
-     *   1.4.1's DefaultEncoderFactory overrides any requested profile with
+     *   Profile caveat: the spec asks for H.264 Main/Baseline. Media3's
+     *   DefaultEncoderFactory (1.4 through at least 1.10) overrides any requested profile with
      *   High on API 29+ (adjustMediaFormatForH264EncoderSettings), so the
      *   output is High profile, but always WITHOUT B-frames (it never sets
      *   KEY_MAX_B_FRAMES on 29+, and sets KEY_LATENCY=1 on 26-28), which is
@@ -140,7 +140,7 @@ class VideoEncoder(private val context: Context) {
             transformerBuilder
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                .setMuxerFactory(InAppMuxer.Factory.Builder().build())
+                .setMuxerFactory(InAppMp4Muxer.Factory())
         }
 
         if (targetVideoKbps > 0) {
