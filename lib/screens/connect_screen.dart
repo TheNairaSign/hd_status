@@ -9,6 +9,7 @@ import '../hd/hd_gate.dart';
 import '../services/backend.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
+import '../widgets/dev_connect.dart';
 import '../widgets/primary_button.dart';
 import 'hd_post_flow_screen.dart' show waitFailureCopy;
 
@@ -109,14 +110,25 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
     setState(() => _step = ok ? _Step.connected : _Step.failed);
   }
 
-  Future<void> _simulate() async {
-    final text = _reconnect ? 'Hi HD Status, reconnect me' : (_link?.prefilledText ?? '');
+  /// Dev backend only: POST /dev/inbound stands in for the WhatsApp
+  /// message (spec §11.1), then the session is checked as usual.
+  Future<void> _devConnect(String phone) async {
+    String text;
+    if (_reconnect) {
+      text = 'Hi HD Status, reconnect me';
+    } else {
+      if (_link == null || (_link!.expiresAt?.isBefore(DateTime.now()) ?? true)) await _loadLink();
+      final link = _link;
+      if (link == null) return;
+      text = link.prefilledText;
+    }
     try {
-      await _backend.api.devInbound(from: '+2348012345678', text: text);
-      _poll();
+      await _backend.devInbound(phone: phone, text: text);
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      return;
     }
+    _poll();
   }
 
   @override
@@ -238,14 +250,19 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
               ),
               if (_step == _Step.connected)
                 PrimaryButton(label: 'Done', onPressed: () => Navigator.of(context).pop(true))
-              else if (_step == _Step.intro)
+              else if (ApiConfig.devRoutes) ...[
+                if (_step == _Step.intro)
+                  DevConnectPanel(label: _reconnect ? 'Reconnect' : 'Connect', onConnect: _devConnect)
+                else if (_step == _Step.failed) ...[
+                  PrimaryButton(label: 'Try again', onPressed: () => setState(() => _step = _Step.intro)),
+                  SecondaryButton(label: 'Check again', onPressed: _poll),
+                ],
+              ] else if (_step == _Step.intro)
                 PrimaryButton(label: 'Open WhatsApp and send', onPressed: (_reconnect || _link != null) ? _open : null)
               else ...[
                 OutlineActionButton(label: 'Open WhatsApp again', onPressed: _open),
                 if (_step == _Step.failed) SecondaryButton(label: 'Check again', onPressed: _poll),
               ],
-              if (ApiConfig.devRoutes && _step != _Step.connected)
-                TextButton(onPressed: _simulate, child: const Text('Dev: simulate the WhatsApp message')),
               const SizedBox(height: AppSpacing.sm),
             ],
           ),
