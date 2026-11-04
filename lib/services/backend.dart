@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -77,6 +76,12 @@ class HdBackend extends ChangeNotifier {
   /// Never throws — a failure leaves [status] at offline.
   Future<void> start() async {
     status = BackendStatus.starting;
+    // start() can be reached from a screen's initState (Settings →
+    // refreshAll() while offline), i.e. during a build. Notifying
+    // synchronously there makes listeners like the startup gate call
+    // setState mid-build, which Flutter rejects. Yield first so the
+    // notification lands after the current build.
+    await Future<void>.value();
     notifyListeners();
     if (offlineForTests) {
       status = BackendStatus.offline;
@@ -104,10 +109,13 @@ class HdBackend extends ChangeNotifier {
     String? model;
     String? os;
     if (Platform.isAndroid) {
+      // Read natively (MainActivity's install channel) rather than via
+      // device_info_plus, whose iOS code needs the iOS 26.1 SDK to compile.
       try {
-        final info = await DeviceInfoPlugin().androidInfo;
-        model = info.model;
-        os = info.version.release;
+        final info = await const MethodChannel('com.example.hd_status/install')
+            .invokeMapMethod<String, String>('deviceInfo');
+        model = info?['model'];
+        os = info?['osVersion'];
       } catch (_) {}
     }
     final result = await api.registerInstall(
@@ -272,9 +280,12 @@ class HdBackend extends ChangeNotifier {
   /// chat link if the session didn't include one.
   String? get reconnectLink => session.reconnectLink ?? config?.chatLink;
 
+  /// Unlinks this phone from its WhatsApp number (spec §3.5). Also forgets
+  /// the number typed for dev linking, so the next connect starts blank.
   Future<void> logout() async {
     await api.logout();
     await BillingService.instance.logOut();
+    await (await SharedPreferences.getInstance()).remove(_devPhoneKey);
     session = const Session.unlinked();
     quota = null;
     notifyListeners();

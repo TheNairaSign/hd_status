@@ -33,6 +33,9 @@ class MediaProbe {
             val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
             val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
             val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            // Overall bitrate in bits/s, used to never encode above what the
+            // source came in with. Null when the container doesn't say.
+            val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
 
             var thumbnailPath: String? = null
             if (cacheDir != null) {
@@ -58,6 +61,7 @@ class MediaProbe {
                 "durationMs" to durationMs,
                 "rotationDegrees" to rotation,
                 "sizeBytes" to sizeBytes,
+                "bitrate" to bitrate,
                 "thumbnailPath" to thumbnailPath,
             )
         } finally {

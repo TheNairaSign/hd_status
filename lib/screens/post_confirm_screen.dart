@@ -9,7 +9,9 @@ import '../hd/hd_media.dart';
 import '../services/backend.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
+import '../widgets/linked_number.dart';
 import '../widgets/primary_button.dart';
+import '../widgets/video_preview.dart';
 import 'hd_post_flow_screen.dart';
 
 /// Post confirm: preview, today's HD allowance, optional caption, then
@@ -24,14 +26,20 @@ class PostConfirmScreen extends StatefulWidget {
   State<PostConfirmScreen> createState() => _PostConfirmScreenState();
 }
 
-class _PostConfirmScreenState extends State<PostConfirmScreen> {
+class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindingObserver {
   final _backend = HdBackend.instance;
   final _caption = TextEditingController();
   bool _busy = false;
 
+  /// An ad was watched to the end but the server hasn't confirmed the
+  /// reward yet. While set, the button rechecks instead of offering
+  /// another ad for the same post.
+  bool _rewardPending = false;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _backend.addListener(_onBackend);
     if (_backend.linked) {
       _backend.refreshQuota().then((_) {}, onError: (_) {});
@@ -40,6 +48,7 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _backend.removeListener(_onBackend);
     _caption.dispose();
     super.dispose();
@@ -49,37 +58,66 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> {
     if (mounted) setState(() {});
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _rewardPending && !_busy) _recheckReward(quiet: true);
+  }
+
+  /// Returns true when the reward is now confirmed.
+  Future<bool> _recheckReward({bool quiet = false}) async {
+    final result = await HdGate.recheckReward();
+    if (!mounted) return false;
+    if (result == AdUnlock.unlocked) {
+      setState(() => _rewardPending = false);
+      return true;
+    }
+    if (!quiet) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Still waiting for Google to confirm your reward. Try again in a moment.')),
+      );
+    }
+    return false;
+  }
+
   Future<void> _post() async {
     final quota = _backend.linked ? _backend.quota : null;
     setState(() => _busy = true);
     try {
-      switch (quota?.next) {
-        case QuotaNext.watchAd:
-          final result = await HdGate.unlockWithAd();
-          if (!mounted) return;
-          if (result != AdUnlock.unlocked) {
-            if (result == AdUnlock.failed) {
+      if (_rewardPending) {
+        if (!await _recheckReward()) return;
+      } else {
+        switch (quota?.next) {
+          case QuotaNext.watchAd:
+            final result = await HdGate.unlockWithAd();
+            if (!mounted) return;
+            if (result == AdUnlock.pending) {
+              setState(() => _rewardPending = true);
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text("The ad didn't finish loading. Try again in a moment.")),
+                const SnackBar(
+                  content: Text("Ad finished. We're confirming your reward; tap Check reward in a moment."),
+                ),
               );
+              return;
             }
+            if (result != AdUnlock.unlocked) {
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(HdGate.adProblemMessage(result))));
+              return;
+            }
+          case QuotaNext.upgrade:
+            final pro = await HdGate.paywall(context);
+            if (!mounted || !pro) return;
+          case QuotaNext.limitReached:
+          case QuotaNext.unavailable:
             return;
-          }
-        case QuotaNext.upgrade:
-          final pro = await HdGate.paywall(context);
-          if (!mounted || !pro) return;
-        case QuotaNext.limitReached:
-        case QuotaNext.unavailable:
-          return;
-        default:
-          break;
+          default:
+            break;
+        }
       }
+      if (!mounted) return;
       final caption = _caption.text.trim();
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => HdPostFlowScreen(
-            sources: [widget.source.withCaption(caption.isEmpty ? null : caption)],
-          ),
+          builder: (_) => HdPostFlowScreen(sources: [widget.source.withCaption(caption.isEmpty ? null : caption)]),
         ),
       );
     } on ApiException catch (e) {
@@ -89,13 +127,15 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> {
     }
   }
 
-  String _buttonLabel(Quota? q) => switch (q?.next) {
-        QuotaNext.watchAd => 'Watch an ad to post',
-        QuotaNext.upgrade => 'Go Pro for more HD posts',
-        QuotaNext.limitReached => 'Come back tomorrow',
-        QuotaNext.unavailable => 'HD unavailable',
-        _ => 'Post in HD',
-      };
+  String _buttonLabel(Quota? q) => _rewardPending
+      ? 'Check reward'
+      : switch (q?.next) {
+          QuotaNext.watchAd => 'Watch an ad to post',
+          QuotaNext.upgrade => 'Go Pro for more HD posts',
+          QuotaNext.limitReached => 'Come back tomorrow',
+          QuotaNext.unavailable => 'HD unavailable',
+          _ => 'Post in HD',
+        };
 
   @override
   Widget build(BuildContext context) {
@@ -104,11 +144,15 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> {
     final quota = _backend.linked ? _backend.quota : null;
     final blocked = quota?.next == QuotaNext.limitReached || quota?.next == QuotaNext.unavailable;
 
-    final previewPath = widget.source.isVideo ? info.thumbnailPath : info.filePath;
+    final source = widget.source;
+    final isClip = source.start != null && source.end != null;
     final meta = [
-      widget.source.isVideo ? 'Video' : 'Photo',
-      if (widget.source.isVideo) formatClock(widget.source.duration),
-      formatBytes(info.sizeBytes),
+      if (isClip)
+        'Clip ${formatClock(source.start!)}–${formatClock(source.end!)}'
+      else
+        (source.isVideo ? 'Video' : 'Photo'),
+      if (source.isVideo) formatClock(source.duration),
+      if (!isClip) formatBytes(info.sizeBytes),
     ].join(' · ');
 
     return Scaffold(
@@ -123,22 +167,36 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> {
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: AspectRatio(
-                      aspectRatio: 1.15,
-                      child: previewPath != null && File(previewPath).existsSync()
-                          ? Image.file(File(previewPath), fit: BoxFit.cover, cacheWidth: 900)
-                          : Container(
-                              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
-                              child: Icon(widget.source.isVideo ? Icons.movie_outlined : Icons.image_outlined,
-                                  size: 48, color: context.appPalette.secondaryText),
-                            ),
+                  if (source.isVideo)
+                    // Taller than the photo frame: most Status videos are
+                    // portrait, and the player letterboxes anything else.
+                    AspectRatio(
+                      aspectRatio: 4 / 5,
+                      child: VideoPreview(
+                        path: info.filePath,
+                        thumbnailPath: info.thumbnailPath,
+                        start: source.start,
+                        end: source.end,
+                      ),
+                    )
+                  else
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: AspectRatio(
+                        aspectRatio: 1.15,
+                        child: File(info.filePath).existsSync()
+                            ? Image.file(File(info.filePath), fit: BoxFit.cover, cacheWidth: 900)
+                            : Container(
+                                color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
+                                child: Icon(Icons.image_outlined, size: 48, color: context.appPalette.secondaryText),
+                              ),
+                      ),
                     ),
-                  ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(meta, style: monoStyle(context)),
                   const SizedBox(height: AppSpacing.md),
+                  LinkedNumberCard(enabled: !_busy),
+                  if (_backend.linked) const SizedBox(height: AppSpacing.sm),
                   _QuotaCard(backend: _backend),
                   const SizedBox(height: AppSpacing.xl),
                   Text('Caption (optional)', style: textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
@@ -175,16 +233,16 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.screenPadding, AppSpacing.sm, AppSpacing.screenPadding, AppSpacing.sm),
+                AppSpacing.screenPadding,
+                AppSpacing.sm,
+                AppSpacing.screenPadding,
+                AppSpacing.sm,
+              ),
               child: Column(
                 children: [
                   PrimaryButton(
                     label: _busy ? 'One moment…' : _buttonLabel(quota),
                     onPressed: _busy || blocked ? null : _post,
-                  ),
-                  SecondaryButton(
-                    label: 'Share without HD',
-                    onPressed: _busy ? null : () => HdGate.shareWithoutHd(context, info),
                   ),
                 ],
               ),
@@ -214,17 +272,18 @@ class _QuotaCard extends StatelessWidget {
 
     if (!backend.linked) {
       title = 'Sent to your own WhatsApp chat';
-      body = "We'll prepare your post, then ask you to connect WhatsApp once. Your HD post arrives in "
+      body =
+          "We'll prepare your post, then ask you to connect WhatsApp once. Your HD post arrives in "
           'your chat with HD Status, ready to forward to Status.';
     } else if (q == null) {
       title = 'Checking your HD posts…';
-      body = 'This post uses 1 HD post. Standard posts are unlimited.';
+      body = 'This post uses 1 HD post.';
     } else {
       final plural = q.dailyAllowance == 1 ? 'post' : 'posts';
       switch (q.next) {
         case QuotaNext.allowance:
           title = '${q.allowanceRemaining} of ${q.dailyAllowance} ${q.isPro ? '' : 'free '}HD $plural left today';
-          body = 'This post uses 1 HD post. Resets at midnight. Standard posts are unlimited.';
+          body = 'This post uses 1 HD post. Resets at midnight.';
           badge = q.isPro ? 'PRO' : 'FREE';
           showAdHint = !q.isPro && q.adsEnabled;
         case QuotaNext.bonus:
@@ -241,15 +300,15 @@ class _QuotaCard extends StatelessWidget {
           badge = 'FREE';
         case QuotaNext.upgrade:
           title = "You've used today's free HD posts";
-          body = 'Go Pro for more HD posts a day. Standard posts are still unlimited.';
+          body = 'Go Pro for more HD posts a day. Your free posts reset at midnight.';
           badge = 'FREE';
         case QuotaNext.limitReached:
           title = "You've reached today's HD limit";
-          body = 'HD posts reset at midnight. You can still share without HD.';
+          body = 'HD posts reset at midnight.';
           badge = 'PRO';
         case QuotaNext.unavailable:
           title = "HD posting isn't available in your region yet";
-          body = 'You can still share without HD from this screen.';
+          body = "We'll let you know when it's available.";
       }
     }
 

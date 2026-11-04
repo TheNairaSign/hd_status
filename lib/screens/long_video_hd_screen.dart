@@ -11,8 +11,10 @@ import '../models/segment_plan.dart';
 import '../services/backend.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
+import '../widgets/linked_number.dart';
 import '../widgets/primary_button.dart';
 import 'hd_post_flow_screen.dart';
+import 'manual_split_screen.dart';
 
 /// Long video (HD): splits into Status-length clips, each prepared to fit
 /// the Cloud API limit and sent as its own HD message. Shows what the run
@@ -125,7 +127,7 @@ class _LongVideoHdScreenState extends State<LongVideoHdScreen> {
                   const SizedBox(height: AppSpacing.lg),
                   Text(
                     'Status clips are up to ${formatClock(const Duration(seconds: kSegmentSeconds))}. '
-                    "We'll split this into $total clips, each under ${(_backend.config!.videoLimit.maxBytes / (1024 * 1024)).round()} MB, "
+                    "We'll split this into $total clips, each under ${(target / 1000000).round()} MB, "
                     'and send each one as its own HD message.',
                     style: TextStyle(fontSize: 14, height: 1.45, color: palette.secondaryText),
                   ),
@@ -158,6 +160,8 @@ class _LongVideoHdScreenState extends State<LongVideoHdScreen> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
+                  const LinkedNumberCard(),
+                  if (_backend.linked) const SizedBox(height: AppSpacing.md),
                   if (q != null && !canAll)
                     WarnCard(
                       title: 'This will use $total HD posts (you have ${available ?? 0})',
@@ -198,8 +202,10 @@ class _LongVideoHdScreenState extends State<LongVideoHdScreen> {
                     OutlineActionButton(label: 'Go Pro for more HD posts a day', onPressed: _goPro),
                   ],
                   SecondaryButton(
-                    label: 'Split without HD',
-                    onPressed: () => HdGate.shareWithoutHd(context, info),
+                    label: 'Choose a clip manually',
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => ManualSplitScreen(mediaInfo: info)),
+                    ),
                   ),
                 ],
               ),

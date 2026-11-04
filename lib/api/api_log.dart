@@ -65,14 +65,35 @@ class ApiLog {
   }
 
   /// Pretty-prints JSON when possible and truncates huge bodies.
+  /// JSON keys whose values are credentials: the install token (POST
+  /// /v1/installs) and presigned storage URLs (upload-url responses), which
+  /// grant access to the file until they expire. Never printed.
+  static const _secretKeys = {'token', 'uploadurl', 'authorization', 'url'};
+
+  /// Pretty-prints JSON when possible, redacts credentials, and truncates
+  /// huge bodies. Non-JSON bodies are printed only as a length, since they
+  /// can't be inspected for secrets.
   static String? clip(String? body) {
     if (body == null || body.isEmpty) return null;
-    var out = body;
+    String out;
     try {
-      out = const JsonEncoder.withIndent('  ').convert(jsonDecode(body));
+      out = const JsonEncoder.withIndent('  ').convert(_redact(jsonDecode(body)));
     } on FormatException {
-      // Not JSON — keep as-is.
+      out = '(${body.length} chars, not JSON)';
     }
     return out.length > _maxBody ? '${out.substring(0, _maxBody)}\n… (${out.length - _maxBody} more chars)' : out;
+  }
+
+  static Object? _redact(Object? v) {
+    if (v is Map) {
+      return {
+        for (final e in v.entries)
+          e.key: _secretKeys.contains('${e.key}'.toLowerCase()) && e.value is String
+              ? '<redacted>'
+              : _redact(e.value),
+      };
+    }
+    if (v is List) return [for (final x in v) _redact(x)];
+    return v;
   }
 }

@@ -7,10 +7,10 @@ import 'package:video_player/video_player.dart';
 import '../channels/media_probe_channel.dart';
 import '../engine/constants.dart';
 import '../models/media_info.dart';
-import '../models/segment_plan.dart';
+import '../hd/hd_media.dart';
 import '../theme/app_theme.dart';
 import '../widgets/primary_button.dart';
-import 'splitting_screen.dart';
+import 'post_confirm_screen.dart';
 
 enum _DragHandle { start, end }
 
@@ -18,13 +18,12 @@ const _filmstripFrameCount = 14;
 const _timelineHeight = 64.0;
 const _waveformHeight = 26.0;
 
-/// Lets the user pick one custom clip range from the source video instead
-/// of the automatic uniform-length split (LongVideoScreen's other option).
-/// The selected range is capped at [kSegmentSeconds] — same as every
-/// automatic segment, since that's still a single WhatsApp Status clip —
-/// and is handed to the exact same [SplittingScreen] the automatic path
-/// uses, just with a single caller-defined [SegmentPlan] instead of
-/// [SegmentPlanner]'s uniform ones.
+/// Lets the user pick one custom clip range from a long video instead of
+/// the automatic uniform-length split (Long video's other option). The
+/// range is capped at [kSegmentSeconds], the same as every automatic
+/// segment, since it's still a single WhatsApp Status clip. It goes to Post
+/// confirm as an [HdPostSource] with that start/end, so it's prepared and
+/// sent exactly like one automatic clip, just with a caption allowed.
 class ManualSplitScreen extends StatefulWidget {
   const ManualSplitScreen({super.key, required this.mediaInfo});
 
@@ -112,13 +111,13 @@ class _ManualSplitScreenState extends State<ManualSplitScreen> {
   }
 
   void _useThisClip() {
-    final plan = SegmentPlan(index: 0, start: _rangeStart, end: _rangeEnd);
+    // Stop the trim preview so it doesn't keep playing under Post confirm's
+    // own player. Pushed (not replaced) so Back returns here to adjust.
+    _controller.pause();
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => SplittingScreen(
-          mediaInfo: widget.mediaInfo,
-          segments: [plan],
-          allowedCount: 1,
+        builder: (_) => PostConfirmScreen(
+          source: HdPostSource(info: widget.mediaInfo, start: _rangeStart, end: _rangeEnd),
         ),
       ),
     );

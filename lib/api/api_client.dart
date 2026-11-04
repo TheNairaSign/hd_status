@@ -92,7 +92,7 @@ class ApiClient {
 
     final started = DateTime.now();
     final logPath = uri.hasQuery ? '${uri.path}?${uri.query}' : uri.path;
-    final requestBody = body == null ? null : request.body;
+    final requestBody = body == null ? null : ApiLog.clip(request.body);
 
     final http.Response response;
     try {
@@ -145,12 +145,21 @@ class ApiClient {
   static ApiException _errorFrom(int status, Object? decoded) {
     if (decoded is Map && decoded['error'] is Map) {
       final e = decoded['error'] as Map;
-      return ApiException(
-        status: status,
-        code: e['code'] as String? ?? ApiErrorCode.unknown,
-        message: e['message'] as String? ?? 'Something went wrong. Please try again.',
-        details: e['details'],
-      );
+      final code = e['code'] as String? ?? ApiErrorCode.unknown;
+      var message = e['message'] as String? ?? 'Something went wrong. Please try again.';
+      // VALIDATION_ERROR's own message is just "Invalid request"; the useful
+      // part ("Use international format, e.g. +234…") is in details.
+      final details = e['details'];
+      if (code == ApiErrorCode.validation && details is List) {
+        final reasons = details
+            .whereType<Map>()
+            .map((d) => d['message'])
+            .whereType<String>()
+            .where((m) => m.isNotEmpty)
+            .toList();
+        if (reasons.isNotEmpty) message = reasons.join(' ');
+      }
+      return ApiException(status: status, code: code, message: message, details: details);
     }
     if (status == 429) {
       // The spec's 429 has no code — synthesise one so callers can branch.

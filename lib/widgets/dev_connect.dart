@@ -1,4 +1,8 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+
+import '../hd/phone_number.dart';
 
 import '../services/backend.dart';
 import '../theme/app_theme.dart';
@@ -38,17 +42,14 @@ class _DevConnectPanelState extends State<DevConnectPanel> {
     super.dispose();
   }
 
-  /// "+234 802 123 4567" / "2348021234567" → "+2348021234567".
-  String? _normalize(String raw) {
-    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.length < 8 || digits.length > 15) return null;
-    return '+$digits';
-  }
+  /// The phone's region (e.g. NG), used to complete a number typed in local
+  /// form like 0803 123 4567.
+  final String? _region = ui.PlatformDispatcher.instance.locale.countryCode;
 
   Future<void> _submit() async {
-    final phone = _normalize(_controller.text);
+    final phone = toE164(_controller.text, region: _region);
     if (phone == null) {
-      setState(() => _error = 'Enter your full WhatsApp number with country code, e.g. +234 802 123 4567');
+      setState(() => _error = 'Enter your WhatsApp number with its country code, e.g. +234 803 123 4567');
       return;
     }
     setState(() {
@@ -77,6 +78,9 @@ class _DevConnectPanelState extends State<DevConnectPanel> {
             labelText: 'Your WhatsApp number',
             hintText: '+234 802 123 4567',
             errorText: _error,
+            helperText: kCallingCodes[_region?.toUpperCase()] == null
+                ? 'Include your country code, e.g. +234'
+                : 'Numbers starting with 0 get +${kCallingCodes[_region!.toUpperCase()]} added',
             errorMaxLines: 2,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
           ),
