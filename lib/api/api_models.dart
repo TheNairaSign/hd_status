@@ -20,12 +20,23 @@ class RegisterResult {
 class MediaLimit {
   MediaLimit.fromJson(Map<String, dynamic> j)
       : maxBytes = _int(j['maxBytes']),
+        targetBytes = j['targetBytes'] is num ? _int(j['targetBytes']) : null,
         contentTypes = _list(j['contentTypes']).cast<String>();
 
-  const MediaLimit({required this.maxBytes, required this.contentTypes});
+  const MediaLimit({required this.maxBytes, required this.contentTypes, this.targetBytes});
 
+  /// Upload limit. Since the server-side encode it's 32 MiB for video; the
+  /// 16 MB Cloud API cap only applies to what the server sends Meta.
   final int maxBytes;
+
+  /// Size the app should aim for (~31 MB). Present only on servers that do
+  /// the final encode themselves; absent means the older 15.5 MB behaviour.
+  final int? targetBytes;
   final List<String> contentTypes;
+
+  /// True when the server makes the final file (so the app may upload
+  /// originals and needn't meet the Cloud API format itself).
+  bool get serverEncodes => targetBytes != null;
 }
 
 class PageRef {
@@ -227,9 +238,12 @@ class UploadTicket {
   final int expiresInSec;
 }
 
-enum SendStatus { accepted, sent, delivered, read, failed, unknown }
+/// `processing`: the server is still preparing the video (it can take a
+/// couple of minutes for a long clip) before handing it to Meta.
+enum SendStatus { processing, accepted, sent, delivered, read, failed, unknown }
 
 SendStatus _sendStatus(Object? v) => switch (v) {
+      'processing' => SendStatus.processing,
       'accepted' => SendStatus.accepted,
       'sent' => SendStatus.sent,
       'delivered' => SendStatus.delivered,

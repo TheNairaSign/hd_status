@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'screens/content_screens.dart';
 import 'screens/home_screen.dart';
 import 'screens/welcome_screen.dart';
+import 'services/ad_consent_service.dart';
 import 'services/backend.dart';
 import 'services/billing_service.dart';
 import 'services/onboarding_service.dart';
@@ -78,7 +79,7 @@ class _StartupGateState extends State<_StartupGate> {
   }
 
   void _onBackend() {
-    if (_backend.status != BackendStatus.starting) _waitTimer?.cancel();
+    if (_backend.status != BackendStatus.starting) _waitTimer?.cancel();    
     if (mounted) setState(() {});
   }
 
@@ -93,6 +94,10 @@ class _StartupGateState extends State<_StartupGate> {
         if (mounted) setState(() => _gaveUpWaiting = true);
       });
     }
+    // Google UMP: refresh consent on every launch and show its form when
+    // required, before any ad is requested. Not awaited: the app is usable
+    // without ads, and the rewarded-ad path re-checks before loading one.
+    unawaited(AdConsentService.instance.gather());
     await _backendReady;
     if (!mounted || _backend.needsForceUpdate) return;
     final pending = await _backend.pendingPolicies();

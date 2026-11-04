@@ -1,2 +1,4 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
+// HD Status's own AdMob App ID (Release and Profile builds). Read by Info.plist's GADApplicationIdentifier.
+GAD_APPLICATION_ID = ca-app-pub-6849190906675406~7970972781

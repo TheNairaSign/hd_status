@@ -1,12 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
 import '../api/api_config.dart';
 import '../hd/hd_gate.dart';
+import '../services/ad_consent_service.dart';
 import '../services/backend.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
+import '../widgets/linked_number.dart';
 import 'connect_screen.dart';
 import 'content_screens.dart';
 import 'form_screen.dart';
@@ -28,7 +32,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _backend.addListener(_onBackend);
-    _backend.refreshAll();
+    // After the first frame: refreshing can notify listeners, and initState
+    // runs during a build.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _backend.refreshAll());
   }
 
   @override
@@ -40,6 +46,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _onBackend() {
     if (mounted) setState(() {});
   }
+
+  String get _manageUrl => Platform.isIOS ? ApiConfig.appleSubscriptionsUrl : ApiConfig.playSubscriptionsUrl;
 
   void _toast(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
@@ -65,7 +73,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       title: 'Delete your account?',
       body: 'This deletes your HD Status account, Pro grants, bonus posts, send history and referral, '
           'and unlinks every phone. It can’t be undone.'
-          '${pro?.hasStoreSource ?? false ? '\n\nDeleting your account does not cancel a Google Play subscription. Cancel it in Google Play.' : ''}',
+          '${pro?.hasStoreSource ?? false ? '\n\nDeleting your account does not cancel a store subscription. Cancel it in Google Play or the App Store.' : ''}',
       action: 'Delete',
       destructive: true,
     );
@@ -74,7 +82,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await _backend.deleteAccount();
       if (!mounted) return;
       _toast('Your account was deleted');
-      if (pro?.hasStoreSource ?? false) await HdGate.openExternal(ApiConfig.playSubscriptionsUrl);
+      if (pro?.hasStoreSource ?? false) await HdGate.openExternal(_manageUrl);
     } on ApiException catch (e) {
       _toast(e.message);
     }
@@ -129,12 +137,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return result ?? false;
   }
 
-  void _push(Widget screen) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+  /// Settings never waits on the backend: every screen it opens fetches its
+  /// own data and shows its own error + retry. If the app started offline,
+  /// reconnect in the background so that retry can work.
+  void _push(Widget screen) {
+    if (_backend.status == BackendStatus.offline) _backend.start();
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = _backend.session.user;
-    final online = _backend.status == BackendStatus.ready;
     final palette = context.appPalette;
 
     return Scaffold(
@@ -154,7 +167,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           style: TextStyle(fontSize: 13, color: palette.secondaryText)),
                       const SizedBox(height: AppSpacing.sm),
                       TextButton(
-                        onPressed: online ? () => ConnectScreen.show(context) : null,
+                        onPressed: () => _push(const ConnectScreen()),
                         child: const Text('Connect WhatsApp'),
                       ),
                     ],
@@ -170,11 +183,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             : 'Paused · send us one message to keep posting in HD',
                         style: TextStyle(fontSize: 13, color: palette.secondaryText),
                       ),
-                      Row(
+                      // Wrap, not Row: up to three actions here, and they
+                      // must reflow on narrow screens / large fonts.
+                      Wrap(
                         children: [
                           if (!user.windowOpen || user.windowRemaining < const Duration(hours: 6))
                             TextButton(onPressed: () => ConnectScreen.show(context), child: const Text('Reconnect')),
-                          TextButton(onPressed: _unlink, child: const Text('Unlink this phone')),
+                          TextButton(onPressed: () => changeWhatsAppNumber(context), child: const Text('Change number')),
+                          TextButton(onPressed: _unlink, child: const Text('Unlink')),
                         ],
                       ),
                     ],
@@ -201,7 +217,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Text(_backend.isPro ? 'Plans & restore' : 'Go Pro'),
                     ),
                     TextButton(
-                      onPressed: () => HdGate.openExternal(ApiConfig.playSubscriptionsUrl),
+                      onPressed: () => HdGate.openExternal(_manageUrl),
                       child: const Text('Manage subscription'),
                     ),
                   ],
@@ -229,27 +245,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _Tile(icon: Icons.history_rounded, title: 'Recent HD posts', onTap: () => _push(const HistoryScreen())),
           ],
           const _Section('Help'),
-          _Tile(icon: Icons.help_outline_rounded, title: 'FAQ', onTap: online ? () => _push(const FaqScreen()) : null),
+          _Tile(icon: Icons.help_outline_rounded, title: 'FAQ', onTap: () => _push(const FaqScreen())),
           _Tile(
             icon: Icons.bug_report_outlined,
             title: 'Report a bug',
-            onTap: online ? () => _push(const FormScreen(formKey: 'bug_report')) : null,
+            onTap: () => _push(const FormScreen(formKey: 'bug_report')),
           ),
           _Tile(
             icon: Icons.chat_bubble_outline_rounded,
             title: 'Send feedback',
-            onTap: online ? () => _push(const FormScreen(formKey: 'feedback')) : null,
+            onTap: () => _push(const FormScreen(formKey: 'feedback')),
           ),
+          if (AdConsentService.instance.privacyOptionsRequired)
+            _Tile(
+              icon: Icons.shield_outlined,
+              title: 'Privacy choices for ads',
+              onTap: () async {
+                final error = await AdConsentService.instance.showPrivacyOptions();
+                if (error != null && mounted) _toast("Couldn't open privacy choices: $error");
+              },
+            ),
           const _Section('Legal'),
           _Tile(
             icon: Icons.privacy_tip_outlined,
             title: 'Privacy policy',
-            onTap: online ? () => _push(const ContentPageScreen(slug: 'privacy-policy')) : null,
+            onTap: () => _push(const ContentPageScreen(slug: 'privacy-policy')),
           ),
           _Tile(
             icon: Icons.description_outlined,
             title: 'Terms of use',
-            onTap: online ? () => _push(const ContentPageScreen(slug: 'terms')) : null,
+            onTap: () => _push(const ContentPageScreen(slug: 'terms')),
           ),
           if (user != null) ...[
             const _Section('Account'),

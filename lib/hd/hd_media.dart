@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 
 import '../api/api_models.dart';
+import '../engine/constants.dart';
 import '../channels/media_probe_channel.dart';
 import '../channels/video_encoder_channel.dart';
 import '../models/media_info.dart';
@@ -60,12 +61,27 @@ class HdPrepareException implements Exception {
   String toString() => message;
 }
 
-/// Spec §4.2 target size: aim for 15.5 MB (decimal, as the spec's bitrate
-/// formula uses), never above the server's own limit.
-int hdTargetBytes(MediaLimit videoLimit) => math.min(15500000, (videoLimit.maxBytes * 0.97).floor());
+/// What an encoded HD video should aim for: the server's `targetBytes`
+/// (~31 MB) when it does the final encode itself, otherwise the original
+/// spec §4.2 target of 15.5 MB (never above 97% of the server's limit).
+int hdTargetBytes(MediaLimit videoLimit) =>
+    videoLimit.targetBytes ?? math.min(15500000, (videoLimit.maxBytes * 0.97).floor());
 
-/// Bitrate + resolution for one HD video, from the spec's budget:
-/// video kbps ≈ (15.5 × 8000 / duration_s) − 128.
+/// Whether a source can be uploaded exactly as it is, with no encode at all
+/// (brief, "HD video: what changes in the app" §1). Only when the server
+/// makes the final file: it checks codec, frame rate, rotation and timing
+/// itself, so the app deliberately doesn't.
+bool canUploadUnchanged(HdPostSource source, MediaLimit videoLimit) {
+  final info = source.info;
+  if (!videoLimit.serverEncodes) return false;
+  if (source.start != null || source.end != null) return false; // a clip, not the whole video
+  if (source.duration > const Duration(seconds: kSegmentSeconds)) return false;
+  if (info.sizeBytes <= 0 || info.sizeBytes > videoLimit.targetBytes!) return false;
+  return videoLimit.contentTypes.contains(info.mimeType);
+}
+
+/// Bitrate + resolution for one HD video, from the budget:
+/// video kbps ≈ targetBytes × 8 / duration × 0.98 − 128.
 class HdVideoPlan {
   const HdVideoPlan({required this.width, required this.height, required this.videoKbps});
 
@@ -75,39 +91,67 @@ class HdVideoPlan {
 
   static const audioKbps = 128;
 
-  /// Below this budget 1080p starts to look worse than 720p at the same
-  /// bitrate; the spec's table switches at roughly the 60 s mark (~1.9 Mbps).
-  static const _fullHdFloorKbps = 2500;
+  /// Ceiling for very short clips, where the size budget alone would ask
+  /// for more than any phone encoder usefully produces.
+  static const _maxKbps = 20000;
 
-  /// Very short clips would otherwise get absurd bitrates the hardware
-  /// encoder clamps anyway.
-  static const _maxKbps = 12000;
+  static const _minKbps = 300;
 
+  /// [sourceBitrateBps] caps the result: never encode a video at a higher
+  /// bitrate than it came in with, which only makes the upload bigger. The
+  /// server picks the final resolution, so this just fits the 1080p box
+  /// (no lower step for long clips any more).
   factory HdVideoPlan.forSource({
     required int displayWidth,
     required int displayHeight,
     required Duration duration,
     required int targetBytes,
+    int? sourceBitrateBps,
   }) {
     final seconds = math.max(1.0, duration.inMilliseconds / 1000);
     // 2% for MP4 container overhead.
     final totalKbps = (targetBytes * 8 / 1000 / seconds) * 0.98;
-    final videoKbps = (totalKbps - audioKbps).floor().clamp(300, _maxKbps);
+    var ceiling = _maxKbps;
+    if (sourceBitrateBps != null && sourceBitrateBps > 0) {
+      ceiling = math.min(ceiling, math.max(_minKbps, sourceBitrateBps ~/ 1000));
+    }
+    final videoKbps = (totalKbps - audioKbps).floor().clamp(_minKbps, ceiling);
 
     final portrait = displayHeight >= displayWidth;
-    final short = videoKbps >= _fullHdFloorKbps ? 1080 : 720;
-    final long = videoKbps >= _fullHdFloorKbps ? 1920 : 1280;
-    final boxW = portrait ? short : long;
-    final boxH = portrait ? long : short;
+    final boxW = portrait ? 1080 : 1920;
+    final boxH = portrait ? 1920 : 1080;
 
-    // Contain-fit, never upscale: there's no recompression after the Cloud
-    // API, so upscaling would only spend bits on invented pixels.
+    // Contain-fit, never upscale: upscaling would only spend bits on
+    // invented pixels.
     var w = displayWidth > 0 ? displayWidth : boxW;
     var h = displayHeight > 0 ? displayHeight : boxH;
     final scale = math.min(1.0, math.min(boxW / w, boxH / h));
     w = _even((w * scale).round());
     h = _even((h * scale).round());
     return HdVideoPlan(width: w, height: h, videoKbps: videoKbps);
+  }
+
+  /// The resolution tiers to fall back through, by short side.
+  static const _tiers = [1080, 720, 540];
+
+  /// The next plan after an encode came out at [sizeBytes], over
+  /// [targetBytes]: bitrate scaled down to fit (with margin), and when
+  /// [dropResolution], the next tier down too. Resolution is what moves
+  /// the device's own bitrate floor, which ignores lower bitrate requests.
+  HdVideoPlan afterOversize({required int sizeBytes, required int targetBytes, required bool dropResolution}) {
+    final ratio = targetBytes / sizeBytes * 0.92;
+    final kbps = math.max(300, (videoKbps * ratio).floor());
+    if (!dropResolution) return HdVideoPlan(width: width, height: height, videoKbps: kbps);
+
+    final short = math.min(width, height);
+    final nextShort = _tiers.firstWhere((t) => t < short, orElse: () => short);
+    if (nextShort == short) return HdVideoPlan(width: width, height: height, videoKbps: kbps);
+    final scale = nextShort / short;
+    return HdVideoPlan(
+      width: _even((width * scale).round()),
+      height: _even((height * scale).round()),
+      videoKbps: kbps,
+    );
   }
 
   /// Rough output size for the Long video screen's per-clip estimate.
@@ -189,16 +233,25 @@ class HdMediaPreparer {
     final displayH = (swap ? info.width : info.height) ?? 0;
     final target = hdTargetBytes(config.videoLimit);
 
+    if (canUploadUnchanged(source, config.videoLimit)) {
+      onProgress?.call(PrepareStage.checking, 1);
+      return PreparedMedia(path: info.filePath, contentType: info.mimeType!, sizeBytes: info.sizeBytes);
+    }
+
     var plan = HdVideoPlan.forSource(
       displayWidth: displayW,
       displayHeight: displayH,
       duration: source.duration,
       targetBytes: target,
+      sourceBitrateBps: info.bitrateBps,
     );
 
-    // Hardware VBR can overshoot its average; re-encode at a proportionally
-    // lower bitrate if the file lands over the limit.
-    for (var attempt = 0; attempt < 3; attempt++) {
+    // Over the target → lower the bitrate once; still over → the device is
+    // likely overriding it (Android 13+'s VBR quality floor scales with
+    // pixel count), so drop a resolution tier on each later attempt. This
+    // is only a fallback for such devices; the planned resolution is always
+    // the 1080p box.
+    for (var attempt = 0; attempt < 4; attempt++) {
       if (_cancelled) throw const HdPrepareException('Cancelled');
       final out = await SharePaths.newOutputPath('mp4', prefix: 'hd_video');
       final ok = await _encode(source, out, plan, onProgress);
@@ -213,14 +266,11 @@ class HdMediaPreparer {
         return PreparedMedia(path: out, contentType: 'video/mp4', sizeBytes: size);
       }
       File(out).deleteSync();
-      final ratio = target / size * 0.92;
-      plan = HdVideoPlan(
-        width: plan.width,
-        height: plan.height,
-        videoKbps: math.max(300, (plan.videoKbps * ratio).floor()),
-      );
+      plan = plan.afterOversize(sizeBytes: size, targetBytes: target, dropResolution: attempt >= 1);
     }
-    throw const HdPrepareException("This video is too long to fit in one HD post.");
+    throw HdPrepareException(
+      "We couldn't get this video under ${(target / 1000000).round()} MB on this phone. Try a shorter clip.",
+    );
   }
 
   Future<bool> _encode(

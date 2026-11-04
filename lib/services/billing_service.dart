@@ -6,7 +6,19 @@ import 'package:purchases_flutter/purchases_flutter.dart';
 
 import '../api/api_config.dart';
 
-enum PurchaseOutcome { purchased, cancelled, pending, failed, unavailable }
+enum PurchaseOutcome {
+  purchased,
+  cancelled,
+  pending,
+  failed,
+  unavailable,
+
+  /// RevenueCat couldn't be confirmed as the linked backend user, so the
+  /// purchase wasn't started (it could otherwise land on the wrong account).
+  identityFailed,
+}
+
+enum RestoreOutcome { found, notFound, identityFailed, unavailable }
 
 /// RevenueCat wrapper (spec §6). The store only *starts* a purchase; whether
 /// the user is Pro is always read back from the backend session, which also
@@ -15,26 +27,36 @@ class BillingService {
   BillingService._();
   static final instance = BillingService._();
 
+  /// The dashboard entitlement for Pro (RevenueCat project HD_Status).
+  static const proEntitlement = 'hd_status_pro';
+
   bool _configured = false;
   String? _loggedInAs;
 
-  /// False when no RevenueCat key was supplied at build time, or off
-  /// Android (iOS products aren't set up yet).
+  /// False when no RevenueCat key was supplied for this platform at build
+  /// time (or it was a Test Store key in a release build).
   bool get available => _configured;
 
+  String get _platformKey {
+    if (Platform.isAndroid) return ApiConfig.revenueCatAndroidKey;
+    if (Platform.isIOS) return ApiConfig.revenueCatIosKey;
+    return '';
+  }
+
   Future<void> configure() async {
-    if (_configured || !Platform.isAndroid || ApiConfig.revenueCatAndroidKey.isEmpty) return;
+    final key = _platformKey;
+    if (_configured || key.isEmpty) return;
     // RevenueCat's SDK deliberately shows "This app is using a test API
     // key" and closes the app when a Test Store key (test_…) is used in a
     // release build. Refuse it here so a tester release degrades to
     // "purchases aren't set up" instead of closing on launch.
-    if (!kDebugMode && ApiConfig.revenueCatAndroidKey.startsWith('test_')) {
+    if (!kDebugMode && key.startsWith('test_')) {
       debugPrint('RevenueCat: Test Store key ignored in a release build');
       return;
     }
     try {
       await Purchases.setLogLevel(kDebugMode ? LogLevel.debug : LogLevel.warn);
-      await Purchases.configure(PurchasesConfiguration(ApiConfig.revenueCatAndroidKey));
+      await Purchases.configure(PurchasesConfiguration(key));
       _configured = true;
     } on PlatformException catch (e) {
       debugPrint('RevenueCat configure failed: ${e.message}');
@@ -42,16 +64,27 @@ class BillingService {
   }
 
   /// Spec §6.3: purchases are attributed to the backend user id, so every
-  /// subscription maps to a WhatsApp number.
-  Future<void> logIn(String userId) async {
-    if (!_configured || _loggedInAs == userId) return;
+  /// subscription maps to a WhatsApp number. Returns whether RevenueCat now
+  /// reports exactly that user. Also handles switching accounts: logging in
+  /// as a different id moves RevenueCat to it.
+  Future<bool> logIn(String userId) async {
+    if (!_configured) return false;
+    if (_loggedInAs == userId) return true;
     try {
       await Purchases.logIn(userId);
-      _loggedInAs = userId;
+      final confirmed = await Purchases.appUserID == userId;
+      _loggedInAs = confirmed ? userId : null;
+      return confirmed;
     } on PlatformException catch (e) {
       debugPrint('RevenueCat logIn failed: ${e.message}');
+      _loggedInAs = null;
+      return false;
     }
   }
+
+  /// [logIn] with one retry, for right before a purchase or restore.
+  Future<bool> _ensureIdentity(String userId) async =>
+      await logIn(userId) || await logIn(userId);
 
   Future<void> logOut() async {
     if (!_configured || _loggedInAs == null) return;
@@ -72,8 +105,11 @@ class BillingService {
     return offerings.getOffering(offeringId) ?? offerings.current;
   }
 
-  Future<PurchaseOutcome> purchase(Package package) async {
+  /// Purchases [package] for the linked backend user [userId]. Refuses to
+  /// start unless RevenueCat is confirmed to be that user.
+  Future<PurchaseOutcome> purchase(Package package, {required String userId}) async {
     if (!_configured) return PurchaseOutcome.unavailable;
+    if (!await _ensureIdentity(userId)) return PurchaseOutcome.identityFailed;
     try {
       await Purchases.purchase(PurchaseParams.package(package));
       return PurchaseOutcome.purchased;
@@ -86,10 +122,13 @@ class BillingService {
     }
   }
 
-  /// Returns true if the store reports an active entitlement after restoring.
-  Future<bool> restore() async {
-    if (!_configured) return false;
+  /// Restores store purchases onto [userId]. [RestoreOutcome.found] only
+  /// means the store has an active Pro entitlement; Pro itself still comes
+  /// from the backend session.
+  Future<RestoreOutcome> restore({required String userId}) async {
+    if (!_configured) return RestoreOutcome.unavailable;
+    if (!await _ensureIdentity(userId)) return RestoreOutcome.identityFailed;
     final info = await Purchases.restorePurchases();
-    return info.entitlements.active.isNotEmpty;
+    return info.entitlements.active.containsKey(proEntitlement) ? RestoreOutcome.found : RestoreOutcome.notFound;
   }
 }

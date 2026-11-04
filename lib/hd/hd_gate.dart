@@ -10,29 +10,59 @@ import '../models/media_info.dart';
 import '../screens/long_video_hd_screen.dart';
 import '../screens/paywall_screen.dart';
 import '../screens/post_confirm_screen.dart';
-import '../screens/selected_media_screen.dart';
 import '../services/backend.dart';
 import '../services/rewarded_ad_service.dart';
 import 'hd_media.dart';
+import 'media_types.dart';
 
-enum AdUnlock { unlocked, cancelled, failed }
+enum AdUnlock {
+  /// The server credited the reward; the post can go ahead.
+  unlocked,
+
+  /// The ad was watched to the end, but the server hasn't confirmed the
+  /// reward yet (AdMob's SSV callback can lag). Recheck later; never show
+  /// another ad for it.
+  pending,
+
+  /// Closed before the reward was earned.
+  cancelled,
+
+  /// Couldn't load or show an ad.
+  failed,
+
+  /// Ads can't be requested under the user's consent choice.
+  notAllowed,
+}
 
 /// Shared quota/ads/paywall steps used by Post confirm and the post flow.
 class HdGate {
   const HdGate._();
 
-  /// Spec §5: show a rewarded ad with SSV userId, then poll GET /v1/quota
-  /// (1 s, up to 10 s) until the server reports `ad_ready`. The app never
-  /// credits itself; in debug builds with dev routes it asks the backend
-  /// to simulate the SSV callback, since test ads never send one.
+  /// Spec §5: show a rewarded ad with SSV userId set to the currently
+  /// linked user, then poll GET /v1/quota (1 s, up to 10 s) until the
+  /// server reports the reward. The app never credits itself: an earned
+  /// reward the server hasn't confirmed yet is [AdUnlock.pending], and the
+  /// caller rechecks with [recheckReward] instead of showing another ad.
+  ///
+  /// With dev routes on, it also asks the backend to simulate the SSV
+  /// callback (POST /dev/ad-reward), since test ads never send one.
   static Future<AdUnlock> unlockWithAd() async {
     final backend = HdBackend.instance;
     final userId = backend.session.user?.id;
     if (userId == null) return AdUnlock.failed;
 
     final outcome = await RewardedAdService.instance.show(userId: userId);
-    if (outcome == AdOutcome.dismissed) return AdUnlock.cancelled;
-    if (outcome == AdOutcome.failed) return AdUnlock.failed;
+    switch (outcome) {
+      case AdOutcome.dismissed:
+        return AdUnlock.cancelled;
+      case AdOutcome.failed:
+      case AdOutcome.busy:
+        return AdUnlock.failed;
+      case AdOutcome.notAllowed:
+        return AdUnlock.notAllowed;
+      case AdOutcome.rewarded:
+        break;
+    }
 
     if (ApiConfig.devRoutes) {
       try {
@@ -42,18 +72,31 @@ class HdGate {
       }
     }
     for (var i = 0; i < 10; i++) {
-      try {
-        final q = await backend.refreshQuota();
-        if (q.next == QuotaNext.adReady || q.next == QuotaNext.allowance || q.next == QuotaNext.bonus) {
-          return AdUnlock.unlocked;
-        }
-      } on ApiException {
-        // Keep polling.
-      }
+      if (await _rewardCredited()) return AdUnlock.unlocked;
       await Future<void>.delayed(const Duration(seconds: 1));
     }
-    return AdUnlock.failed;
+    return AdUnlock.pending;
   }
+
+  /// One quota check for a reward that was earned but not yet confirmed.
+  static Future<AdUnlock> recheckReward() async =>
+      await _rewardCredited() ? AdUnlock.unlocked : AdUnlock.pending;
+
+  static Future<bool> _rewardCredited() async {
+    try {
+      final q = await HdBackend.instance.refreshQuota();
+      return q.next == QuotaNext.adReady || q.next == QuotaNext.allowance || q.next == QuotaNext.bonus;
+    } on ApiException {
+      return false;
+    }
+  }
+
+  /// User-facing text for an ad attempt that didn't unlock anything.
+  static String adProblemMessage(AdUnlock result) => switch (result) {
+        AdUnlock.notAllowed => 'Ads are off under your privacy choices. Change them in Settings, or go Pro.',
+        AdUnlock.cancelled => 'The ad was closed before the end, so nothing was unlocked.',
+        _ => "We couldn't load an ad right now. Try again in a moment.",
+      };
 
   /// Opens the paywall and reports whether the user is Pro afterwards.
   static Future<bool> paywall(BuildContext context, {String heading = 'More HD posts with Pro'}) async {
@@ -77,15 +120,23 @@ class HdGate {
     }
   }
 
-  /// Routes a picked file: HD path (Post confirm, or Long video when it's
-  /// longer than one Status clip) when the server is usable, otherwise the
-  /// on-device path (Selected media), which also handles its own errors.
+  /// Routes a picked file to Post confirm, or to Long video when it's longer
+  /// than one Status clip. HD is the only path: when the server can't take
+  /// posts right now, this says why instead of opening anything.
   static Future<void> openMedia(BuildContext context, {required String path, required String name}) async {
+    // Every picked file comes through here (gallery, Browse files, the
+    // offline path), so this one check covers them all.
+    if (!isPhotoOrVideo(path) && !isPhotoOrVideo(name)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(kOnlyPhotosAndVideos)));
+      return;
+    }
     final backend = HdBackend.instance;
-    if (!backend.hdAvailable) {
-      await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => SelectedMediaScreen(filePath: path, fileName: name)),
-      );
+    // Offline at launch doesn't mean offline now — try once more first.
+    if (backend.status == BackendStatus.offline) await backend.start();
+    if (!context.mounted) return;
+    final unavailable = unavailableReason();
+    if (unavailable != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(unavailable)));
       return;
     }
 
@@ -117,10 +168,16 @@ class HdGate {
     );
   }
 
-  /// The on-device fallback ("Share without HD") for a file.
-  static Future<void> shareWithoutHd(BuildContext context, MediaInfo info) {
-    return Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => SelectedMediaScreen(filePath: info.filePath, fileName: info.fileName)),
-    );
+  /// Why HD posting can't start right now, or null when it can.
+  static String? unavailableReason() {
+    final backend = HdBackend.instance;
+    final config = backend.config;
+    if (backend.status == BackendStatus.starting) return 'Still connecting to HD Status. Try again in a moment.';
+    if (backend.status == BackendStatus.offline || config == null) {
+      return "Can't reach HD Status. Check your connection and try again.";
+    }
+    if (config.maintenanceMode) return "HD posting is paused for maintenance. We'll be back soon.";
+    if (!backend.hdAvailable) return "HD posting isn't available in your region yet.";
+    return null;
   }
 }

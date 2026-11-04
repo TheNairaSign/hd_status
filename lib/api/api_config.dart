@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'dart:io';
 
 /// Build-time configuration for the HD Status backend and the third-party
 /// SDKs it relies on. Everything is a `--dart-define` so no environment's
@@ -24,23 +24,36 @@ class ApiConfig {
   /// and the paywall says so instead of crashing on an unconfigured SDK.
   static const revenueCatAndroidKey = String.fromEnvironment('RC_ANDROID_API_KEY');
 
-  /// Defaults to Google's published test rewarded unit. Test ads never fire
-  /// the AdMob SSV callback to our backend, so in debug builds with
-  /// [devRoutes] on, the app calls POST /dev/ad-reward instead (spec §11.2).
-  static const rewardedAdUnitId = String.fromEnvironment(
-    'ADMOB_REWARDED_UNIT_ID',
-    defaultValue: 'ca-app-pub-3940256099942544/5224354917',
-  );
+  /// RevenueCat public SDK key for iOS (App Store `appl_…` key). Empty →
+  /// purchases are disabled on iOS.
+  static const revenueCatIosKey = String.fromEnvironment('RC_IOS_API_KEY');
+
+  /// Apple's subscription management page, for iOS builds.
+  static const appleSubscriptionsUrl = 'https://apps.apple.com/account/subscriptions';
+
+  /// Rewarded ad unit. Set ADMOB_REWARDED_UNIT_ID per platform for store
+  /// builds (full IDs in docs/RELEASE_BUILD.md). Without it, each platform
+  /// uses Google's own sample unit: those never fire the AdMob SSV callback
+  /// to our backend, so with [devRoutes] on the app calls POST
+  /// /dev/ad-reward instead (spec §11.2).
+  static String get rewardedAdUnitId {
+    const override = String.fromEnvironment('ADMOB_REWARDED_UNIT_ID');
+    if (override.isNotEmpty) return override;
+    return Platform.isIOS
+        ? 'ca-app-pub-3940256099942544/1712485313'
+        : 'ca-app-pub-3940256099942544/5224354917';
+  }
 
   /// The backend's DEV_ROUTES (/dev/inbound, /dev/ad-reward), spec §11.
   ///
   /// The dev backend doesn't receive Meta's webhook, so connecting goes
   /// through POST /dev/inbound and ad rewards through POST /dev/ad-reward.
-  /// On by default in debug builds; off by default in release, and only
-  /// turned on there for tester builds against the dev backend:
-  ///   flutter build apk --release --dart-define=HD_DEV_ROUTES=true
-  /// A store build must never set it.
-  static const devRoutes = bool.fromEnvironment('HD_DEV_ROUTES', defaultValue: kDebugMode);
+  ///
+  /// TEMPORARILY ON FOR EVERY BUILD, release included, at the product
+  /// owner's request (2026-10-15) while testing against the dev backend.
+  /// Turn it back off (defaultValue: kDebugMode) before any store build, or
+  /// build with --dart-define=HD_DEV_ROUTES=false.
+  static const devRoutes = bool.fromEnvironment('HD_DEV_ROUTES', defaultValue: true);
 
   /// Google Play's subscription management page (spec §9: remind
   /// subscribers to cancel in the store).

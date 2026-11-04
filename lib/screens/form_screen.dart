@@ -55,7 +55,13 @@ class _FormScreenState extends State<FormScreen> {
       final freeMb = await StorageCheckService().freeBytes().then((b) => b ~/ (1024 * 1024)).catchError((_) => -1);
       await _api.submitForm(
         def.key,
-        answers: _answers,
+        // Unanswered optional fields are left out, not sent as null: the
+        // server validates a present field against its type ("expected
+        // string, received null") and only accepts a missing one.
+        answers: {
+          for (final entry in _answers.entries)
+            if (entry.value != null) entry.key: entry.value,
+        },
         attachments: keys,
         diagnostics: {
           'locale': ui.PlatformDispatcher.instance.locale.toLanguageTag(),

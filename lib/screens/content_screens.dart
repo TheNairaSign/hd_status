@@ -229,6 +229,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   late Future<List<SendJob>> _jobs = HdBackend.instance.api.sends();
 
   String _status(SendJob j) => switch (j.status) {
+        SendStatus.processing => 'Preparing',
         SendStatus.accepted => 'Sending',
         SendStatus.sent => 'Sent to your chat',
         SendStatus.delivered => 'Delivered',

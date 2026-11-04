@@ -224,6 +224,10 @@ class MainActivity : FlutterActivity() {
                 "installReferrer" -> InstallReferrer.fetch(applicationContext) { referrer ->
                     runOnUiThread { result.success(referrer) }
                 }
+                // Optional registration details (spec §2.1 deviceModel/osVersion).
+                "deviceInfo" -> result.success(
+                    mapOf("model" to android.os.Build.MODEL, "osVersion" to android.os.Build.VERSION.RELEASE),
+                )
                 else -> result.notImplemented()
             }
         }

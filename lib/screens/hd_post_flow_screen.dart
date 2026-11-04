@@ -10,15 +10,14 @@ import '../api/api_models.dart';
 import '../hd/hd_gate.dart';
 import '../hd/hd_media.dart';
 import '../services/backend.dart';
-import '../services/status_share_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
 import '../widgets/dev_connect.dart';
 import '../widgets/primary_button.dart';
 
-enum _Phase { preparing, connect, waiting, connected, unlock, unlocking, sending, ready, failed, limit, unavailable }
+enum _Phase { preparing, connect, waiting, connected, unlock, unlocking, rewardPending, sending, ready, failed, limit, unavailable }
 
-enum _SendStep { uploading, sending, sent, delivered }
+enum _SendStep { uploading, sending, processing, sent, delivered }
 
 class _Stop implements Exception {
   const _Stop();
@@ -82,7 +81,10 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
   String _failMessage = '';
   Completer<bool>? _decision;
 
-  HdPostSource get _current => widget.sources[_index];
+  /// The item being worked on. After the run finishes, [_index] is one past
+  /// the end, and the Ready screen still reads the thumbnail and type from
+  /// here, so it falls back to the last item instead of overrunning the list.
+  HdPostSource get _current => widget.sources[_index < widget.sources.length ? _index : widget.sources.length - 1];
   bool get _multi => widget.sources.length > 1;
   String get _clipPrefix => _multi ? 'Clip ${_index + 1} of ${widget.sources.length} · ' : '';
 
@@ -281,33 +283,47 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
       objectKey: _objectKey!,
       caption: _current.caption,
     );
-    _set(() => _sendStep = _SendStep.sent);
+    _set(() => _sendStep = job.status == SendStatus.processing ? _SendStep.processing : _SendStep.sent);
     return job;
   }
 
   /// Spec §4.5: poll GET /v1/send/{id} every 3 s for up to 60 s. For a run
   /// of clips only the last one is followed to delivery — the earlier ones
   /// are already queued in WhatsApp and holding the run would just slow it.
+  /// Polls every 3 s: for up to 5 minutes while the server is still
+  /// `processing` the video (a long clip can take a couple of minutes),
+  /// then up to 60 s more for WhatsApp delivery.
   Future<void> _track(SendJob job) async {
     final isLast = _index == widget.sources.length - 1;
     if (!isLast) return;
-    final deadline = DateTime.now().add(const Duration(seconds: 60));
+    final processingDeadline = DateTime.now().add(const Duration(minutes: 5));
+    DateTime? deliveryDeadline =
+        job.status == SendStatus.processing ? null : DateTime.now().add(const Duration(seconds: 60));
     var current = job;
-    while (!current.isTerminal && DateTime.now().isBefore(deadline) && !_disposed) {
+    while (!current.isTerminal && !_disposed) {
+      final now = DateTime.now();
+      if (deliveryDeadline == null ? now.isAfter(processingDeadline) : now.isAfter(deliveryDeadline)) break;
       await Future<void>.delayed(const Duration(seconds: 3));
       try {
         current = await _backend.api.sendStatus(job.id);
       } on ApiException {
         continue;
       }
-      if (current.status == SendStatus.sent) _set(() => _sendStep = _SendStep.sent);
+      if (current.status != SendStatus.processing && deliveryDeadline == null) {
+        deliveryDeadline = DateTime.now().add(const Duration(seconds: 60));
+      }
+      if (current.status == SendStatus.sent || current.status == SendStatus.accepted) {
+        _set(() => _sendStep = _SendStep.sent);
+      }
     }
     if (current.status == SendStatus.failed) {
       _sent.removeLast();
       _objectKey = null; // storage may already be cleaned up; re-upload on retry
-      final msg = current.refunded
-          ? "WhatsApp couldn't deliver this post. It wasn't counted, so you can try again."
-          : "WhatsApp couldn't deliver this post. Please try again.";
+      // The server's own reason when it gives one (e.g. "unreadable file",
+      // "video too long", "couldn't prepare video").
+      final reason = current.error;
+      final base = reason == null || reason.isEmpty ? "WhatsApp couldn't deliver this post." : reason;
+      final msg = current.refunded ? "$base It wasn't counted, so you can try again." : '$base Please try again.';
       if (!await _fail(msg)) throw const _Stop();
       throw ApiException(status: 0, code: ApiErrorCode.sendFailed, message: msg, details: {'retry': true});
     }
@@ -399,6 +415,7 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
       _waitingForResume = false;
       _startPolling();
     }
+    if (state == AppLifecycleState.resumed && _phase == _Phase.rewardPending) _recheckReward();
   }
 
   /// Spec §3.2/§3.3: poll the session every 2 s for up to 60 s once the
@@ -454,18 +471,41 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
   // --------------------------------------------------------------- unlock
 
   Future<void> _watchAd() async {
+    if (_phase == _Phase.unlocking) return; // repeated taps
     _set(() => _phase = _Phase.unlocking);
     final result = await HdGate.unlockWithAd();
     if (_disposed) return;
+    switch (result) {
+      case AdUnlock.unlocked:
+        _resolve(true);
+      case AdUnlock.pending:
+        _set(() => _phase = _Phase.rewardPending);
+      case AdUnlock.cancelled:
+      case AdUnlock.failed:
+      case AdUnlock.notAllowed:
+        _set(() => _phase = _Phase.unlock);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(HdGate.adProblemMessage(result))));
+        }
+    }
+  }
+
+  bool _rechecking = false;
+
+  /// An earned reward the server hadn't confirmed yet: ask again, never by
+  /// showing another ad.
+  Future<void> _recheckReward() async {
+    if (_rechecking || _phase != _Phase.rewardPending) return;
+    _set(() => _rechecking = true);
+    final result = await HdGate.recheckReward();
+    if (_disposed) return;
+    _set(() => _rechecking = false);
     if (result == AdUnlock.unlocked) {
       _resolve(true);
-    } else {
-      _set(() => _phase = _Phase.unlock);
-      if (result == AdUnlock.failed && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("The ad didn't finish, so nothing was unlocked. Try again.")),
-        );
-      }
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Still waiting for Google to confirm your reward. Try again in a moment.')),
+      );
     }
   }
 
@@ -482,20 +522,6 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => HdPostFlowScreen(sources: remaining)),
     );
-  }
-
-  Future<void> _shareWithoutHd() async {
-    final prepared = _prepared;
-    if (prepared != null && File(prepared.path).existsSync()) {
-      await StatusShareService().share(
-        context,
-        filePath: prepared.path,
-        fileName: prepared.path.split('/').last,
-        mimeType: prepared.contentType,
-      );
-    } else {
-      await HdGate.shareWithoutHd(context, _current.info);
-    }
   }
 
   Future<void> _cancel() async {
@@ -519,7 +545,11 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
         _phase == _Phase.limit ||
         _phase == _Phase.unavailable;
     return PopScope(
-      canPop: terminal || _phase == _Phase.connect || _phase == _Phase.connected || _phase == _Phase.unlock,
+      canPop: terminal ||
+          _phase == _Phase.connect ||
+          _phase == _Phase.connected ||
+          _phase == _Phase.unlock ||
+          _phase == _Phase.rewardPending,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
           _closing = true;
@@ -539,6 +569,7 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
               _Phase.connected => _buildConnected(context),
               _Phase.unlock => _buildUnlock(context),
               _Phase.unlocking => _buildUnlocking(context),
+              _Phase.rewardPending => _buildRewardPending(context),
               _Phase.sending => _buildSending(context),
               _Phase.ready => _buildReady(context),
               _Phase.failed => _buildFailed(context),
@@ -553,9 +584,14 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
 
   String? get _thumbPath => _current.isVideo ? _current.info.thumbnailPath : _current.info.filePath;
 
+  /// The size the prepared file aims for: the encode target for videos
+  /// (~31 MB with server-side encoding, 15.5 MB before), the hard limit
+  /// for photos.
   int get _limitMb {
     final c = _backend.config!;
-    return ((_current.isVideo ? c.videoLimit.maxBytes : c.imageLimit.maxBytes) / (1024 * 1024)).round();
+    return _current.isVideo
+        ? (hdTargetBytes(c.videoLimit) / 1000000).round()
+        : (c.imageLimit.maxBytes / (1024 * 1024)).round();
   }
 
   Widget _bottom(List<Widget> children) => Padding(
@@ -575,12 +611,21 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
 
   Widget _buildPreparing(BuildContext context) {
     final video = _current.isVideo;
-    final encodeLabel = video ? 'Encoding H.264 to fit $_limitMb MB' : 'Preparing a JPEG under $_limitMb MB';
+    final asIs = video && canUploadUnchanged(_current, _backend.config!.videoLimit);
+    final encodeLabel = asIs
+        ? 'Checking your video'
+        : video
+            ? 'Encoding H.264 to fit $_limitMb MB'
+            : 'Preparing a JPEG under $_limitMb MB';
     return PreparingView(
       thumbPath: _thumbPath,
       isVideo: video,
       title: '$_clipPrefix$encodeLabel',
-      subtitle: video ? 'For WhatsApp · H.264 · up to $_limitMb MB' : 'For WhatsApp · JPEG · up to $_limitMb MB',
+      subtitle: asIs
+          ? 'Uploading as it is · no re-encode'
+          : video
+              ? 'For WhatsApp · H.264 · up to $_limitMb MB'
+              : 'For WhatsApp · JPEG · up to $_limitMb MB',
       steps: [video ? 'Reading video' : 'Reading photo', encodeLabel, 'Checking the file'],
       stageIndex: _stage.index,
       progress: switch (_stage) {
@@ -868,6 +913,29 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
     );
   }
 
+  Widget _buildRewardPending(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Spacer(flex: 3),
+        Icon(Icons.hourglass_top_rounded, size: 44, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(height: AppSpacing.lg),
+        _title(context, 'Confirming your reward'),
+        const SizedBox(height: AppSpacing.sm),
+        _body(
+          context,
+          "You watched the ad to the end. We're waiting for Google to confirm it, which usually takes a few "
+          "seconds but can take longer. You won't need to watch another ad for this post.",
+        ),
+        const Spacer(flex: 4),
+        _bottom([
+          PrimaryButton(label: _rechecking ? 'Checking…' : 'Check again', onPressed: _rechecking ? null : _recheckReward),
+          SecondaryButton(label: 'Stop here', onPressed: () => _resolve(false)),
+        ]),
+      ],
+    );
+  }
+
   Widget _buildUnlocking(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -889,26 +957,27 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
     final label = switch (_sendStep) {
       _SendStep.uploading => 'Uploading',
       _SendStep.sending => 'Sending',
+      _SendStep.processing => 'Preparing your HD video…',
       _SendStep.sent => 'Sent to your chat',
       _SendStep.delivered => 'Delivered',
     };
-    StepMark state(_SendStep target) {
-      // Uploaded = done once we're past uploading, etc.
-      final reached = switch (target) {
-        _SendStep.uploading => !uploading,
-        _SendStep.sending => _sendStep.index >= _SendStep.sent.index,
-        _SendStep.sent => _sendStep == _SendStep.delivered,
-        _SendStep.delivered => false,
-      };
-      if (reached) return StepMark.done;
-      final active = switch (target) {
-        _SendStep.uploading => uploading,
-        _SendStep.sending => _sendStep == _SendStep.sending,
-        _SendStep.sent => _sendStep == _SendStep.sent,
-        _SendStep.delivered => false,
-      };
-      return active ? StepMark.active : StepMark.pending;
-    }
+    // Videos get a server-side preparing step when the server does the
+    // final encode; photos and older servers go straight to sending.
+    final showPrepared = _current.isVideo && (_backend.config?.videoLimit.serverEncodes ?? false);
+    final step = _sendStep.index;
+    StepMark mark({required bool done, required bool active}) =>
+        done ? StepMark.done : (active ? StepMark.active : StepMark.pending);
+    final uploadedMark = mark(done: !uploading, active: uploading);
+    final preparedMark = mark(
+      done: step >= _SendStep.sent.index,
+      active: _sendStep == _SendStep.sending || _sendStep == _SendStep.processing,
+    );
+    final sentMark = mark(
+      done: _sendStep == _SendStep.delivered,
+      active: _sendStep == _SendStep.sent ||
+          (!showPrepared && (_sendStep == _SendStep.sending || _sendStep == _SendStep.processing)),
+    );
+    final deliveredMark = mark(done: _sendStep == _SendStep.delivered, active: false);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -916,7 +985,11 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
         const SizedBox(height: AppSpacing.xl),
         _title(context, 'Sending in HD'),
         const SizedBox(height: AppSpacing.xs),
-        _body(context, '${_clipPrefix}Sending to your WhatsApp chat with HD Status.'),
+        _body(
+          context,
+          '${_clipPrefix}Sending to your WhatsApp chat with HD Status'
+          '${_backend.session.user?.phone == null ? '' : ' on ${_backend.session.user!.phone}'}.',
+        ),
         const SizedBox(height: AppSpacing.xl),
         HdCard(
           child: Column(
@@ -933,7 +1006,9 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
                         Text(
                           uploading
                               ? '${(_uploadSent / 1e6).toStringAsFixed(1)} of ${(_uploadTotal / 1e6).toStringAsFixed(1)} MB'
-                              : formatBytes(_uploadTotal),
+                              : _sendStep == _SendStep.processing
+                                  ? 'Can take a couple of minutes for a long clip'
+                                  : formatBytes(_uploadTotal),
                           style: monoStyle(context, size: 12),
                         ),
                       ],
@@ -957,11 +1032,15 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
           child: Column(
             children: [
-              StepRow(label: 'Uploaded', state: state(_SendStep.uploading)),
+              StepRow(label: 'Uploaded', state: uploadedMark),
+              if (showPrepared) ...[
+                Divider(height: 1, color: context.appPalette.border),
+                StepRow(label: 'Prepared for WhatsApp', state: preparedMark),
+              ],
               Divider(height: 1, color: context.appPalette.border),
-              StepRow(label: 'Sent to your chat', state: state(_SendStep.sending)),
+              StepRow(label: 'Sent to your chat', state: sentMark),
               Divider(height: 1, color: context.appPalette.border),
-              StepRow(label: 'Delivered', state: state(_SendStep.sent)),
+              StepRow(label: 'Delivered', state: deliveredMark),
             ],
           ),
         ),
@@ -1043,8 +1122,7 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
         _bottom([
           PrimaryButton(label: 'Try again', onPressed: () => _resolve(true)),
           const SizedBox(height: AppSpacing.sm),
-          OutlineActionButton(label: 'Share without HD', onPressed: _shareWithoutHd),
-          SecondaryButton(label: 'Close', onPressed: _postAnother),
+          OutlineActionButton(label: 'Close', onPressed: _postAnother),
         ]),
       ],
     );
@@ -1060,7 +1138,7 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
         const SizedBox(height: AppSpacing.lg),
         _title(context, isPro ? "You've reached today's HD limit" : "You've used today's HD posts"),
         const SizedBox(height: AppSpacing.sm),
-        _body(context, 'HD posts reset at midnight. You can still share this one without HD right now.'),
+        _body(context, 'HD posts reset at midnight. Come back then to send this one.'),
         if (_sent.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.sm),
           Text('${_sent.length} of ${widget.sources.length} sent before the limit', style: monoStyle(context)),
@@ -1071,8 +1149,7 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
             PrimaryButton(label: 'Go Pro for more HD posts', onPressed: _goProFromLimit),
             const SizedBox(height: AppSpacing.sm),
           ],
-          OutlineActionButton(label: 'Share without HD', onPressed: _shareWithoutHd),
-          SecondaryButton(label: 'Close', onPressed: _postAnother),
+          OutlineActionButton(label: 'Close', onPressed: _postAnother),
         ]),
       ],
     );
@@ -1087,12 +1164,10 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
         const SizedBox(height: AppSpacing.lg),
         _title(context, "HD posting isn't available in your region yet"),
         const SizedBox(height: AppSpacing.sm),
-        _body(context,
-            'You can still prepare your post on this phone and share it straight to Status. Nothing was used up.'),
+        _body(context, "Nothing was used up. We'll let you know in the app when HD posting reaches your region."),
         const Spacer(flex: 4),
         _bottom([
-          PrimaryButton(label: 'Share without HD', onPressed: _shareWithoutHd),
-          SecondaryButton(label: 'Close', onPressed: _postAnother),
+          PrimaryButton(label: 'Close', onPressed: _postAnother),
         ]),
       ],
     );

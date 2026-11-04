@@ -7,23 +7,19 @@
  * One job at a time (matches the app's single active Processing/Splitting
  * screen); starting a new encode implicitly cancels any in-flight one.
  *
- * KNOWN GAP: targetFps (OptimizationEngine's 30fps cap) is not enforced
- * here. Media3 Transformer 1.4.x has no straightforward "drop frames to a
- * target output rate" effect in the public API short of a custom
- * VideoFrameProcessor effect — not attempted here rather than guess at an
- * API that might silently no-op. A 60fps source is currently re-encoded at
- * its original frame rate, just at the target resolution/bitrate.
- *
- * (A prior attempt used EditedMediaItem.Builder.setFrameRate(), which does
- * compile against media3-transformer 1.4.1 — reverted because that method's
- * recalled documented use case is setting the frame rate when building a
- * video FROM a sequence of still images, not downsampling an existing
- * video's frame rate during transcode, and that distinction was never
- * confirmed on a real device before landing.)
+ * Frame rate: HD posts (cloudCompatible) are capped at 30fps with
+ * Media3's FrameDropEffect, which the server outputs anyway, so a 60fps
+ * source doesn't spend half the bitrate on frames that get dropped later.
+ * The on-device path still keeps the source frame rate. Whether the output
+ * really is 30fps needs checking on a real device (brief, server-encode
+ * section §2).
  */
 package com.example.hd_status.media
 
 import android.content.Context
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.os.Build
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -31,6 +27,7 @@ import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -43,6 +40,8 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
+
+private const val MAX_HD_FPS = 30f
 
 @UnstableApi
 class VideoEncoder(private val context: Context) {
@@ -111,10 +110,16 @@ class VideoEncoder(private val context: Context) {
         }
 
         val editedItemBuilder = EditedMediaItem.Builder(mediaItemBuilder.build())
+        val videoEffects = mutableListOf<Effect>()
+        if (cloudCompatible) {
+            // Drops frames down to 30fps; sources at or below 30fps keep
+            // all their frames.
+            videoEffects += FrameDropEffect.createDefaultFrameDropEffect(MAX_HD_FPS)
+        }
         if (targetWidth > 0 && targetHeight > 0) {
-            val videoEffects: List<Effect> = listOf(
-                Presentation.createForWidthAndHeight(targetWidth, targetHeight, Presentation.LAYOUT_SCALE_TO_FIT),
-            )
+            videoEffects += Presentation.createForWidthAndHeight(targetWidth, targetHeight, Presentation.LAYOUT_SCALE_TO_FIT)
+        }
+        if (videoEffects.isNotEmpty()) {
             editedItemBuilder.setEffects(Effects(emptyList(), videoEffects))
         }
 
@@ -148,12 +153,22 @@ class VideoEncoder(private val context: Context) {
             // plan's "Video compression algorithm" section for why this is
             // the bitrate-budget approach rather than CRF (MediaCodec's
             // hardware encoders don't expose CRF the way x264 does).
+            val settings = VideoEncoderSettings.Builder().setBitrate(targetVideoKbps * 1000)
+            if (cloudCompatible && hardwareAvcSupportsCbr) {
+                // Constant bitrate for HD posts: the Cloud API has a hard
+                // 16 MB cap, and Android 13+'s video quality floor
+                // (libmediaformatshaper VQApply, "minquality: applies only
+                // to VBR encoding") silently raises VBR requests — on a
+                // MediaTek/Xiaomi device it turned 2.9 Mbps into 4.7 Mbps,
+                // so a 24 s clip could never get under the cap. Only asked
+                // for when a hardware H.264 encoder supports CBR: Media3
+                // filters encoders by bitrate mode with no fallback, so an
+                // unsupported mode would fail or land on the slow software
+                // encoder. Without it, the Dart side steps resolution down.
+                settings.setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+            }
             val encoderFactory = DefaultEncoderFactory.Builder(context)
-                .setRequestedVideoEncoderSettings(
-                    VideoEncoderSettings.Builder()
-                        .setBitrate(targetVideoKbps * 1000)
-                        .build(),
-                )
+                .setRequestedVideoEncoderSettings(settings.build())
                 .build()
             transformerBuilder.setEncoderFactory(encoderFactory)
         }
@@ -162,6 +177,25 @@ class VideoEncoder(private val context: Context) {
         transformer = t
         t.start(editedItemBuilder.build(), outputPath)
         startProgressPolling(listener)
+    }
+
+    /** Whether any hardware H.264 encoder on this device offers CBR. */
+    private val hardwareAvcSupportsCbr: Boolean by lazy {
+        runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                info.isEncoder &&
+                    info.supportedTypes.any { it.equals(MimeTypes.VIDEO_H264, ignoreCase = true) } &&
+                    isHardware(info) &&
+                    info.getCapabilitiesForType(MimeTypes.VIDEO_H264).encoderCapabilities
+                        ?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun isHardware(info: MediaCodecInfo): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return info.isHardwareAccelerated
+        val name = info.name.lowercase()
+        return !name.startsWith("omx.google.") && !name.startsWith("c2.android.")
     }
 
     /** Cancels any in-flight job and deletes its partial output. */
