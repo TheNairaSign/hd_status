@@ -9,7 +9,6 @@ import '../hd/hd_media.dart';
 import '../services/backend.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
-import '../widgets/linked_number.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/video_preview.dart';
 import 'hd_post_flow_screen.dart';
@@ -80,13 +79,27 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
   }
 
   Future<void> _post() async {
-    final quota = _backend.linked ? _backend.quota : null;
     setState(() => _busy = true);
     try {
+      // Decide on a fresh quota, never the cached one: it can predate an
+      // upgrade or a promoter/admin grant and wrongly ask a Pro user to
+      // watch an ad.
+      Quota? quota;
+      if (_backend.linked) {
+        try {
+          quota = await HdGate.freshQuota();
+        } on ApiException {
+          quota = _backend.quota;
+        }
+      }
+      if (!mounted) return;
       if (_rewardPending) {
         if (!await _recheckReward()) return;
       } else {
         switch (quota?.next) {
+          case QuotaNext.watchAd when HdGate.isProAccount(quota!):
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(HdGate.proAdMessage)));
+            return;
           case QuotaNext.watchAd:
             final result = await HdGate.unlockWithAd();
             if (!mounted) return;
@@ -130,7 +143,7 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
   String _buttonLabel(Quota? q) => _rewardPending
       ? 'Check reward'
       : switch (q?.next) {
-          QuotaNext.watchAd => 'Watch an ad to post',
+          QuotaNext.watchAd when !HdGate.isProAccount(q!) => 'Watch an ad to post',
           QuotaNext.upgrade => 'Go Pro for more HD posts',
           QuotaNext.limitReached => 'Come back tomorrow',
           QuotaNext.unavailable => 'HD unavailable',
@@ -195,9 +208,6 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
                   const SizedBox(height: AppSpacing.sm),
                   Text(meta, style: monoStyle(context)),
                   const SizedBox(height: AppSpacing.md),
-                  LinkedNumberCard(enabled: !_busy),
-                  if (_backend.linked) const SizedBox(height: AppSpacing.sm),
-                  _QuotaCard(backend: _backend),
                   const SizedBox(height: AppSpacing.xl),
                   Text('Caption (optional)', style: textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
                   const SizedBox(height: AppSpacing.sm),
@@ -249,119 +259,6 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _QuotaCard extends StatelessWidget {
-  const _QuotaCard({required this.backend});
-
-  final HdBackend backend;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.appPalette;
-    final textTheme = Theme.of(context).textTheme;
-    final q = backend.quota;
-
-    final String title;
-    final String body;
-    String? badge;
-    var showAdHint = false;
-
-    if (!backend.linked) {
-      title = 'Sent to your own WhatsApp chat';
-      body =
-          "We'll prepare your post, then ask you to connect WhatsApp once. Your HD post arrives in "
-          'your chat with HD Status, ready to forward to Status.';
-    } else if (q == null) {
-      title = 'Checking your HD posts…';
-      body = 'This post uses 1 HD post.';
-    } else {
-      final plural = q.dailyAllowance == 1 ? 'post' : 'posts';
-      switch (q.next) {
-        case QuotaNext.allowance:
-          title = '${q.allowanceRemaining} of ${q.dailyAllowance} ${q.isPro ? '' : 'free '}HD $plural left today';
-          body = 'This post uses 1 HD post. Resets at midnight.';
-          badge = q.isPro ? 'PRO' : 'FREE';
-          showAdHint = !q.isPro && q.adsEnabled;
-        case QuotaNext.bonus:
-          title = '${q.bonusCredits} bonus HD ${q.bonusCredits == 1 ? 'post' : 'posts'}';
-          body = "Today's allowance is used, so this post uses 1 bonus post.";
-          badge = 'BONUS';
-        case QuotaNext.adReady:
-          title = 'HD post unlocked';
-          body = 'Thanks for watching. Your next HD post is ready to send.';
-          badge = 'AD';
-        case QuotaNext.watchAd:
-          title = "You've used today's free HD posts";
-          body = 'Watch a short ad to unlock another and keep posting, or go Pro for more.';
-          badge = 'FREE';
-        case QuotaNext.upgrade:
-          title = "You've used today's free HD posts";
-          body = 'Go Pro for more HD posts a day. Your free posts reset at midnight.';
-          badge = 'FREE';
-        case QuotaNext.limitReached:
-          title = "You've reached today's HD limit";
-          body = 'HD posts reset at midnight.';
-          badge = 'PRO';
-        case QuotaNext.unavailable:
-          title = "HD posting isn't available in your region yet";
-          body = "We'll let you know when it's available.";
-      }
-    }
-
-    return HdCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(title, style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-              ),
-              if (badge != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: palette.border),
-                  ),
-                  child: Text(badge, style: monoStyle(context, size: 10, weight: FontWeight.w700)),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(body, style: TextStyle(fontSize: 13, height: 1.4, color: palette.secondaryText)),
-          if (showAdHint) ...[
-            const SizedBox(height: AppSpacing.md),
-            Divider(height: 1, color: palette.border),
-            const SizedBox(height: AppSpacing.md),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Icon(Icons.play_arrow_rounded, size: 14, color: Theme.of(context).colorScheme.primary),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Out of HD posts? Watch a short ad to unlock another and keep posting.',
-                    style: TextStyle(fontSize: 13, height: 1.4, color: palette.secondaryText),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
       ),
     );
   }

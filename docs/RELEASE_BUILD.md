@@ -9,7 +9,7 @@ the app.
 
 | Setting | Default | Note |
 | --- | --- | --- |
-| `HD_API_BASE_URL` | `https://wa-status-backend-production-eb9a.up.railway.app` | Kept at the product owner's request |
+| `HD_API_BASE_URL` | `https://hdstatus-api.deployden.dev` | The agreed backend |
 | `HD_DEV_ROUTES` | `true` (all builds) | **Temporary**, at the product owner's request. Calls `/dev/inbound` and `/dev/ad-reward` |
 | `ADMOB_REWARDED_UNIT_ID` | Google's sample unit for the platform | Android `…/5224354917`, iOS `…/1712485313` |
 | AdMob App ID | Debug: Google sample. Release/Profile: HD Status's own | Android `-PadmobAppId` overrides; iOS uses `GAD_APPLICATION_ID` in `ios/Flutter/*.xcconfig` |
@@ -30,26 +30,26 @@ Android:
 
 ```bash
 flutter build appbundle --release \
-  --dart-define=HD_API_BASE_URL=https://hd-status-2085.up.railway.app \
+  --dart-define=HD_API_BASE_URL=https://hdstatus-api.deployden.dev \
   --dart-define=HD_DEV_ROUTES=false \
-  --dart-define=ADMOB_REWARDED_UNIT_ID=ca-app-pub-6849190906675406/7080562947 \
+  --dart-define=ADMOB_REWARDED_UNIT_ID=ca-app-pub-2558168101779854/6554113638 \
   --dart-define=RC_ANDROID_API_KEY=goog_REPLACE_ME
 ```
 
-The Android AdMob App ID (`ca-app-pub-6849190906675406~3920047132`) is already
+The Android AdMob App ID (`ca-app-pub-2558168101779854~5381641929`) is already
 the release default.
 
 iOS:
 
 ```bash
 flutter build ipa --release \
-  --dart-define=HD_API_BASE_URL=https://hd-status-2085.up.railway.app \
+  --dart-define=HD_API_BASE_URL=https://hdstatus-api.deployden.dev \
   --dart-define=HD_DEV_ROUTES=false \
-  --dart-define=ADMOB_REWARDED_UNIT_ID=ca-app-pub-6849190906675406/9287923884 \
+  --dart-define=ADMOB_REWARDED_UNIT_ID=ca-app-pub-2558168101779854/1309206959 \
   --dart-define=RC_IOS_API_KEY=appl_REPLACE_ME
 ```
 
-The iOS AdMob App ID (`ca-app-pub-6849190906675406~7970972781`) is set in
+The iOS AdMob App ID (`ca-app-pub-2558168101779854~8831427574`) is set in
 `ios/Flutter/Release.xcconfig`.
 
 ## Still blocking a store release

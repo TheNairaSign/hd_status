@@ -17,7 +17,8 @@ class ApiConfig {
   static const baseUrl = String.fromEnvironment(
     'HD_API_BASE_URL',
     // No trailing slash: every request path starts with '/'.
-    defaultValue: 'https://wa-status-backend-production-eb9a.up.railway.app',
+    // defaultValue: 'https://wa-status-backend-production-eb9a.up.railway.app',
+    defaultValue: "https://hdstatus-api.deployden.dev"
   );
 
   /// RevenueCat public SDK key for Android. Empty → purchases are disabled

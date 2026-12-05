@@ -78,6 +78,29 @@ class HdGate {
     return AdUnlock.pending;
   }
 
+  /// True for a Pro account by either source: the quota's plan or the
+  /// session's Pro flag. Pro accounts are never shown an ad.
+  static bool isProAccount(Quota quota) => quota.isPro || HdBackend.instance.isPro;
+
+  /// The quota to decide a post on, always fetched fresh (a cached one can
+  /// predate an upgrade or a promoter/admin grant). If it says "watch an ad"
+  /// for a Pro account, the session and quota are refreshed once more in
+  /// case one of them lagged. Throws [ApiException] when the server can't
+  /// be reached.
+  static Future<Quota> freshQuota() async {
+    final backend = HdBackend.instance;
+    var quota = await backend.refreshQuota();
+    if (quota.next == QuotaNext.watchAd && isProAccount(quota)) {
+      await backend.refreshSession();
+      quota = await backend.refreshQuota();
+    }
+    return quota;
+  }
+
+  /// Shown instead of an ad when the server asks a Pro account for one.
+  static const proAdMessage =
+      "Your Pro posts are still updating, so we didn't show you an ad. Try again in a moment.";
+
   /// One quota check for a reward that was earned but not yet confirmed.
   static Future<AdUnlock> recheckReward() async =>
       await _rewardCredited() ? AdUnlock.unlocked : AdUnlock.pending;
