@@ -17,6 +17,7 @@ class ReadyStepView extends StatelessWidget {
     required this.thumbPath,
     required this.onOpenChat,
     required this.onPostAnother,
+    this.deliveryConfirmed = true,
   });
 
   final bool multi;
@@ -27,13 +28,19 @@ class ReadyStepView extends StatelessWidget {
   final VoidCallback onOpenChat;
   final VoidCallback onPostAnother;
 
+  /// False while WhatsApp hasn't confirmed delivery yet: the copy then says
+  /// the post is on its way instead of claiming it's already in the chat.
+  final bool deliveryConfirmed;
+
   @override
   Widget build(BuildContext context) {
     final noun = isVideo || multi ? 'video' : 'photo';
+    final where = deliveryConfirmed ? 'in your chat' : 'on the way to your chat';
     final body = multi
-        ? 'Your ${sentCount == 1 ? 'clip is' : '$sentCount clips are'} in your chat with HD Status. '
+        ? 'Your ${sentCount == 1 ? 'clip is' : '$sentCount clips are'} $where with HD Status. '
             'Forward ${sentCount == 1 ? 'it' : 'them in order'} to post to Status.'
-        : 'Your HD $noun is in your chat with HD Status. Forward it to post it to Status.';
+        : 'Your HD $noun is $where with HD Status. Forward it to post it to Status.';
+    final note = deliveryConfirmed ? null : 'It usually arrives within a minute.';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -46,9 +53,13 @@ class ReadyStepView extends StatelessWidget {
             style: IconButton.styleFrom(side: BorderSide(color: context.appPalette.border)),
           ),
         ),
-        const PostFlowTitle('Ready in WhatsApp'),
+        PostFlowTitle(deliveryConfirmed ? 'Ready in WhatsApp' : 'On its way to WhatsApp'),
         const SizedBox(height: AppSpacing.sm),
         PostFlowBody(body),
+        if (note != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(note, style: monoStyle(context)),
+        ],
         if (multi && sentCount < totalCount) ...[
           const SizedBox(height: AppSpacing.sm),
           Text('$sentCount of $totalCount clips sent. Open this video again to send the rest.', style: monoStyle(context)),

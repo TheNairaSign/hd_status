@@ -7,6 +7,7 @@ import '../api/api_config.dart';
 import '../api/api_models.dart';
 import '../hd/hd_gate.dart';
 import '../services/backend.dart';
+import '../services/connection_reminder_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
 import '../widgets/connect_preview.dart';
@@ -117,6 +118,7 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
     _polling = false;
     if (!mounted) return;
     setState(() => _step = ok ? _Step.connected : _Step.failed);
+    if (ok) unawaited(ConnectionReminderService.instance.askPermissionOnce());
   }
 
   /// Dev backend: opens WhatsApp with the message typed, so pressing Send

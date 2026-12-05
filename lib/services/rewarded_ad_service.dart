@@ -40,6 +40,52 @@ class RewardedAdService {
   bool _initialized = false;
   bool _busy = false;
 
+  /// One ad loaded ahead of time ([preload]), so tapping "Watch an ad"
+  /// plays it at once. Google expires loaded ads after an hour.
+  RewardedAd? _cached;
+  DateTime? _cachedAt;
+  Future<void>? _preloading;
+  static const _cacheLife = Duration(minutes: 55);
+
+  /// Starts loading an ad in the background, when one is about to be
+  /// needed. Does nothing if one is already loaded or loading, an ad is
+  /// showing, or consent doesn't allow ads (this never shows the consent
+  /// form; [show] does that if needed).
+  void preload() {
+    if (_busy || _preloading != null || (_cached != null && !_isStale)) return;
+    if (!AdConsentService.instance.canRequestAds) return;
+    _preloading = () async {
+      try {
+        if (!await _initialize()) return;
+        final ad = await _load();
+        if (ad == null) return;
+        _cached?.dispose();
+        _cached = ad;
+        _cachedAt = DateTime.now();
+      } finally {
+        _preloading = null;
+      }
+    }();
+  }
+
+  bool get _isStale => _cachedAt == null || DateTime.now().difference(_cachedAt!) > _cacheLife;
+
+  /// The preloaded ad if it's still fresh (waiting for one still loading),
+  /// otherwise null. Hands ownership to the caller.
+  Future<RewardedAd?> _takeCached() async {
+    final loading = _preloading;
+    if (loading != null) await loading;
+    final ad = _cached;
+    final stale = _isStale;
+    _cached = null;
+    _cachedAt = null;
+    if (ad != null && stale) {
+      ad.dispose();
+      return null;
+    }
+    return ad;
+  }
+
   Future<bool> _initialize() async {
     if (_initialized) return true;
     try {
@@ -64,7 +110,7 @@ class RewardedAdService {
       if (!consent.canRequestAds) return AdOutcome.notAllowed;
       if (!await _initialize()) return AdOutcome.failed;
 
-      final ad = await _load();
+      final ad = await _takeCached() ?? await _load();
       if (ad == null) return AdOutcome.failed;
 
       final done = Completer<AdOutcome>();

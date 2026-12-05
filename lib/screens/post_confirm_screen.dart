@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,7 +7,9 @@ import '../api/api_client.dart';
 import '../api/api_models.dart';
 import '../hd/hd_gate.dart';
 import '../hd/hd_media.dart';
+import '../hd/hd_prefetch.dart';
 import '../services/backend.dart';
+import '../services/rewarded_ad_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
 import '../widgets/primary_button.dart';
@@ -35,13 +38,23 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
   /// another ad for the same post.
   bool _rewardPending = false;
 
+  /// Prepares (and, when connected, uploads) the post while the user is
+  /// still here, so "Post in HD" mostly just sends.
+  late final HdPrefetch _prefetch = HdPrefetch(widget.source);
+  bool _handedToFlow = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _backend.addListener(_onBackend);
+    _prefetch.addListener(_onBackend);
+    if (_backend.config != null) unawaited(_prefetch.start());
     if (_backend.linked) {
-      _backend.refreshQuota().then((_) {}, onError: (_) {});
+      _backend.refreshQuota().then((q) {
+        // An ad will be needed: load it now so it plays straight away.
+        if (q.next == QuotaNext.watchAd && !HdGate.isProAccount(q)) RewardedAdService.instance.preload();
+      }, onError: (_) {});
     }
   }
 
@@ -49,9 +62,22 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _backend.removeListener(_onBackend);
+    _prefetch.removeListener(_onBackend);
+    // Left without posting: stop the background work and drop its file.
+    if (!_handedToFlow) _prefetch.cancel();
     _caption.dispose();
     super.dispose();
   }
+
+  /// One quiet line about the background work, under the media details.
+  String? get _prefetchStatus => switch (_prefetch.state) {
+        PrefetchState.preparing => 'Getting it ready in the background… ${(_prefetch.progress * 100).round()}%',
+        PrefetchState.uploading => _prefetch.uploadTotal == 0
+            ? 'Uploading in the background…'
+            : 'Uploading in the background… ${(_prefetch.uploadSent * 100 / _prefetch.uploadTotal).round()}%',
+        PrefetchState.ready => _prefetch.objectKey != null ? 'Uploaded · ready to send' : 'Ready to send',
+        _ => null,
+      };
 
   void _onBackend() {
     if (mounted) setState(() {});
@@ -128,9 +154,13 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
       }
       if (!mounted) return;
       final caption = _caption.text.trim();
+      _handedToFlow = true; // the flow adopts or cancels it from here
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => HdPostFlowScreen(sources: [widget.source.withCaption(caption.isEmpty ? null : caption)]),
+          builder: (_) => HdPostFlowScreen(
+            sources: [widget.source.withCaption(caption.isEmpty ? null : caption)],
+            prefetch: _prefetch,
+          ),
         ),
       );
     } on ApiException catch (e) {
@@ -207,6 +237,13 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
                     ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(meta, style: monoStyle(context)),
+                  if (_prefetchStatus != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      _prefetchStatus!,
+                      style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary),
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.md),
                   const SizedBox(height: AppSpacing.xl),
                   Text('Caption (optional)', style: textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),

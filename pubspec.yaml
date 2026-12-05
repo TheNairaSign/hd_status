@@ -59,6 +59,8 @@ dependencies:
   package_info_plus: ^10.2.2
   image_picker_android: ^0.8.13+25
   image_picker_platform_interface: ^2.11.2
+  flutter_local_notifications: ^22.3.3
+  timezone: ^0.11.1
 
 dev_dependencies:
   flutter_test:

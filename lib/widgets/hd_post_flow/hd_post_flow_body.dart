@@ -97,6 +97,7 @@ class HdPostFlowBody extends StatelessWidget {
           thumbPath: c.thumbPath,
           onOpenChat: c.openChat,
           onPostAnother: onPostAnother,
+          deliveryConfirmed: c.deliveryConfirmed,
         ),
       HdPostPhase.failed => FailedStepView(
           multi: c.multi,
