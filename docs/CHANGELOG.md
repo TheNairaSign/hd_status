@@ -28,8 +28,8 @@ Add a new section at the top of the history, using this template:
 
 ---
 
-## 2026-12-05 05:31 +0100 · Seamless posting
-**Commit:** uncommitted
+## 2026-12-05 05:39 +0100 · Seamless posting
+**Commit:** `6c2fe6d`
 
 **What changed**
 - **Background prepare and upload:** Post confirm prepares (and, when
