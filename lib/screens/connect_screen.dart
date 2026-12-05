@@ -9,6 +9,7 @@ import '../hd/hd_gate.dart';
 import '../services/backend.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
+import '../widgets/connect_preview.dart';
 import '../widgets/dev_connect.dart';
 import '../widgets/primary_button.dart';
 import 'hd_post_flow_screen.dart' show waitFailureCopy;
@@ -87,11 +88,19 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
     });
   }
 
+  /// Dev backend: the /dev/inbound call to make once the user is back
+  /// from WhatsApp (standing in for the webhook the dev backend lacks).
+  ({String phone, String text})? _pendingDevInbound;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _awaitingResume) {
       _awaitingResume = false;
-      _poll();
+      if (_pendingDevInbound != null) {
+        _completeDevInbound();
+      } else {
+        _poll();
+      }
     }
   }
 
@@ -110,22 +119,47 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
     setState(() => _step = ok ? _Step.connected : _Step.failed);
   }
 
-  /// Dev backend only: POST /dev/inbound stands in for the WhatsApp
-  /// message (spec §11.1), then the session is checked as usual.
+  /// Dev backend: opens WhatsApp with the message typed, so pressing Send
+  /// really opens Meta's 24-hour window; when the user is back, POST
+  /// /dev/inbound with their number stands in for the webhook (spec §11.1).
   Future<void> _devConnect(String phone) async {
     String text;
+    String? url;
     if (_reconnect) {
-      text = 'Hi HD Status, reconnect me';
+      url = _backend.reconnectLink;
+      text = Uri.tryParse(url ?? '')?.queryParameters['text'] ?? 'Hi HD Status, reconnect me';
     } else {
       if (_link == null || (_link!.expiresAt?.isBefore(DateTime.now()) ?? true)) await _loadLink();
       final link = _link;
       if (link == null) return;
       text = link.prefilledText;
+      url = link.waLink;
     }
+    _pendingDevInbound = (phone: phone, text: text);
+    final opened = url != null && await HdGate.openExternal(url);
+    if (!mounted) return;
+    if (opened) {
+      setState(() {
+        _step = _Step.waiting;
+        _awaitingResume = true;
+      });
+    } else {
+      // No WhatsApp here (e.g. an emulator): link on the backend anyway.
+      await _completeDevInbound();
+    }
+  }
+
+  Future<void> _completeDevInbound() async {
+    final pending = _pendingDevInbound;
+    if (pending == null) return;
     try {
-      await _backend.devInbound(phone: phone, text: text);
+      await _backend.devInbound(phone: pending.phone, text: pending.text);
+      _pendingDevInbound = null;
     } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        setState(() => _step = _Step.intro);
+      }
       return;
     }
     _poll();
@@ -140,14 +174,8 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
     final (String title, String body) = switch (_step) {
       _Step.intro =>
         _reconnect
-            ? (
-                'Reconnect your WhatsApp',
-                'WhatsApp lets us send to you for 24 hours after your last message. Tap below, then press Send to open it again.',
-              )
-            : (
-                'Connect your WhatsApp',
-                'We send HD posts to your own WhatsApp chat. Tap below, then press Send in WhatsApp. You only do this once.',
-              ),
+            ? ('Reconnect your WhatsApp', 'Send us one message to keep posting in HD.')
+            : ('Connect your WhatsApp', 'Send us one message so HD posts can reach your WhatsApp.'),
       _Step.waiting => (
         'Waiting for your message…',
         "Press Send in WhatsApp, then come back here. We'll keep checking for up to 60 seconds.",
@@ -201,12 +229,14 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
                           const SizedBox(height: AppSpacing.sm),
                           Text(body, style: TextStyle(fontSize: 14, height: 1.45, color: palette.secondaryText)),
                           const SizedBox(height: AppSpacing.lg),
-                          if (_step == _Step.intro && !_reconnect && _link != null)
-                            HdCard(
-                              child: Text(
-                                _link!.prefilledText,
-                                style: monoStyle(context, color: Theme.of(context).colorScheme.onSurface),
-                              ),
+                          if (_step == _Step.intro)
+                            ConnectMessagePreview(
+                              message: _reconnect
+                                  ? (Uri.tryParse(_backend.reconnectLink ?? '')?.queryParameters['text'] ??
+                                      'Hi HD Status, reconnect me')
+                                  : (_link?.prefilledText ?? ''),
+                              // In dev builds the number field below is needed first.
+                              onTap: ApiConfig.devRoutes || (!_reconnect && _link == null) ? null : _open,
                             ),
                           if (_step == _Step.waiting && _polling)
                             HdCard(
@@ -252,11 +282,12 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
                 PrimaryButton(label: 'Done', onPressed: () => Navigator.of(context).pop(true))
               else if (ApiConfig.devRoutes) ...[
                 if (_step == _Step.intro)
-                  DevConnectPanel(label: _reconnect ? 'Reconnect' : 'Connect', onConnect: _devConnect)
+                  DevConnectPanel(label: 'Open WhatsApp and send', onConnect: _devConnect)
                 else if (_step == _Step.failed) ...[
                   PrimaryButton(label: 'Try again', onPressed: () => setState(() => _step = _Step.intro)),
                   SecondaryButton(label: 'Check again', onPressed: _poll),
-                ],
+                ] else
+                  OutlineActionButton(label: 'Open WhatsApp again', onPressed: _open),
               ] else if (_step == _Step.intro)
                 PrimaryButton(label: 'Open WhatsApp and send', onPressed: (_reconnect || _link != null) ? _open : null)
               else ...[

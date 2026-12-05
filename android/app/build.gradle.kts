@@ -36,7 +36,7 @@ android {
     buildTypes {
         release {
             manifestPlaceholders["admobAppId"] =
-                (project.findProperty("admobAppId") as String?) ?: "ca-app-pub-6849190906675406~3920047132"
+                (project.findProperty("admobAppId") as String?) ?: "ca-app-pub-2558168101779854~5381641929"
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")

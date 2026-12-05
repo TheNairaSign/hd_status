@@ -55,13 +55,7 @@ class _FormScreenState extends State<FormScreen> {
       final freeMb = await StorageCheckService().freeBytes().then((b) => b ~/ (1024 * 1024)).catchError((_) => -1);
       await _api.submitForm(
         def.key,
-        // Unanswered optional fields are left out, not sent as null: the
-        // server validates a present field against its type ("expected
-        // string, received null") and only accepts a missing one.
-        answers: {
-          for (final entry in _answers.entries)
-            if (entry.value != null) entry.key: entry.value,
-        },
+        answers: compactAnswers(_answers),
         attachments: keys,
         diagnostics: {
           'locale': ui.PlatformDispatcher.instance.locale.toLanguageTag(),
@@ -224,3 +218,12 @@ class _FormScreenState extends State<FormScreen> {
     }
   }
 }
+
+/// The answers to send: unanswered optional fields are left out instead of
+/// being sent as null. The server checks a present field against its type
+/// ("Invalid input: expected string, received null") and only accepts a
+/// missing one; empty or whitespace-only text counts as unanswered.
+Map<String, Object?> compactAnswers(Map<String, Object?> answers) => {
+      for (final e in answers.entries)
+        if (e.value != null && !(e.value is String && (e.value as String).trim().isEmpty)) e.key: e.value,
+    };

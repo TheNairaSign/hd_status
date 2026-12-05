@@ -6,13 +6,13 @@ import '../hd/phone_number.dart';
 
 import '../services/backend.dart';
 import '../theme/app_theme.dart';
-import 'hd_widgets.dart';
 import 'primary_button.dart';
 
-/// Debug-build stand-in for "press Send in WhatsApp": asks for the user's
-/// WhatsApp number (remembered after the first time) and hands it to
-/// [onConnect], which calls POST /dev/inbound. The dev backend has no Meta
-/// webhook, so this is the only way to link there.
+/// Dev-backend connect: asks for the user's WhatsApp number (remembered
+/// after the first time) and hands it to [onConnect]. The caller opens
+/// WhatsApp with the message typed (so Meta's 24-hour window really opens)
+/// and calls POST /dev/inbound with this number, standing in for the
+/// webhook the dev backend doesn't receive.
 class DevConnectPanel extends StatefulWidget {
   const DevConnectPanel({super.key, required this.onConnect, required this.label});
 
@@ -69,8 +69,6 @@ class _DevConnectPanelState extends State<DevConnectPanel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Eyebrow('Dev backend · no WhatsApp webhook'),
-        const SizedBox(height: AppSpacing.sm),
         TextField(
           controller: _controller,
           keyboardType: TextInputType.phone,

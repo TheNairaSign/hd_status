@@ -4,6 +4,7 @@ import 'package:hd_status/hd/hd_media.dart';
 import 'package:hd_status/hd/media_types.dart';
 import 'package:hd_status/hd/phone_number.dart';
 import 'package:hd_status/models/media_info.dart';
+import 'package:hd_status/screens/form_screen.dart';
 import 'package:hd_status/services/backend.dart';
 
 void main() {
@@ -255,5 +256,19 @@ void main() {
       final next = wide.afterOversize(sizeBytes: 16000000, targetBytes: 15500000, dropResolution: true);
       expect((next.width, next.height), (1280, 720));
     });
+  });
+
+  test('form answers leave out unanswered optional fields', () {
+    expect(
+      compactAnswers({
+        'category': 'Payments / Pro',
+        'what_happened': 'Hello',
+        'steps': null,
+        'email': '  ',
+        'rating': null,
+        'consent': false,
+      }),
+      {'category': 'Payments / Pro', 'what_happened': 'Hello', 'consent': false},
+    );
   });
 }
