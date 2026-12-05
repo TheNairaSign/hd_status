@@ -12,6 +12,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // flutter_local_notifications (connection reminder) uses java.time.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -54,6 +56,7 @@ kotlin {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // ComponentActivity for WhatsAppStatusProxyActivity, and androidx.core's
     // FileProvider used by WhatsAppStatusSharer.
     implementation("androidx.core:core-ktx:1.13.1")

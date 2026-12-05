@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../hd/hd_gate.dart';
 import '../hd/hd_media.dart';
+import '../hd/hd_prefetch.dart';
 import '../hd/hd_post_flow_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_post_flow/hd_post_flow_widgets.dart';
@@ -18,9 +19,12 @@ export '../widgets/hd_post_flow/waiting_step_view.dart' show waitFailureCopy;
 /// back onto these phases, so a window that closes mid-flow, a used-up
 /// allowance or a region switch-off all land somewhere the user can act.
 class HdPostFlowScreen extends StatefulWidget {
-  const HdPostFlowScreen({super.key, required this.sources});
+  const HdPostFlowScreen({super.key, required this.sources, this.prefetch});
 
   final List<HdPostSource> sources;
+
+  /// Post confirm's background prepare/upload for the first item, if any.
+  final HdPrefetch? prefetch;
 
   @override
   State<HdPostFlowScreen> createState() => _HdPostFlowScreenState();
@@ -35,6 +39,7 @@ class _HdPostFlowScreenState extends State<HdPostFlowScreen> with WidgetsBinding
     WidgetsBinding.instance.addObserver(this);
     _controller = HdPostFlowController(
       sources: widget.sources,
+      prefetch: widget.prefetch,
       onRequestPaywall: () async => mounted && await HdGate.paywall(context),
       onMessage: (message) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));

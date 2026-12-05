@@ -7,9 +7,12 @@ import 'package:http/http.dart' show RequestAbortedException;
 import '../api/api_client.dart';
 import '../api/api_models.dart';
 import '../services/backend.dart';
+import '../services/connection_reminder_service.dart';
+import '../services/rewarded_ad_service.dart';
 import '../widgets/hd_post_flow/sending_step_view.dart';
 import 'hd_gate.dart';
 import 'hd_media.dart';
+import 'hd_prefetch.dart';
 
 enum HdPostPhase {
   preparing,
@@ -44,6 +47,7 @@ class HdPostFlowController extends ChangeNotifier {
     required this.onMessage,
     required this.onCloseFlow,
     required this.onRestartRemaining,
+    this.prefetch,
     HdBackend? backend,
   }) : _backend = backend ?? HdBackend.instance {
     _preparer = HdMediaPreparer(config: _backend.config!);
@@ -54,6 +58,10 @@ class HdPostFlowController extends ChangeNotifier {
   final void Function(String message) onMessage;
   final VoidCallback onCloseFlow;
   final void Function(List<HdPostSource> remaining) onRestartRemaining;
+
+  /// Background work Post confirm started for the first item (prepared
+  /// file, maybe already uploaded). Adopted instead of starting over.
+  final HdPrefetch? prefetch;
 
   final HdBackend _backend;
   late final HdMediaPreparer _preparer;
@@ -176,6 +184,7 @@ class HdPostFlowController extends ChangeNotifier {
     _disposed = true;
     _ticker?.cancel();
     _preparer.cancel();
+    prefetch?.cancel(); // no-op once handed off
     _abortUpload?.complete();
     resolve(false);
     super.dispose();
@@ -227,6 +236,7 @@ class HdPostFlowController extends ChangeNotifier {
       }
       unawaited(_backend.refreshQuota().then((_) {}, onError: (_) {}));
       _set(() => _phase = HdPostPhase.ready);
+      unawaited(_watchDelivery());
     } on _Stop {
       // Ended by the user or a terminal state; terminal phases already show
       // why. Otherwise show what was sent, or leave if nothing was.
@@ -244,6 +254,7 @@ class HdPostFlowController extends ChangeNotifier {
 
   Future<void> _postCurrent() async {
     _adRequiredRetries = 0;
+    if (_index == 0 && prefetch != null && _prepared == null) await _adoptPrefetch();
     _prepared ??= await _prepare();
     await _ensureConnected();
     await _ensureQuota();
@@ -259,6 +270,47 @@ class HdPostFlowController extends ChangeNotifier {
         await _handleSendError(e);
       }
     }
+  }
+
+  /// Takes over Post confirm's background work: waits for it if still
+  /// running (mirroring its progress on the Preparing/Sending screens), then
+  /// keeps whatever it got: the prepared file, and the upload if it made
+  /// one. Anything missing is done normally afterwards.
+  Future<void> _adoptPrefetch() async {
+    final p = prefetch!;
+    void mirror() {
+      switch (p.state) {
+        case PrefetchState.uploading:
+          _set(() {
+            _phase = HdPostPhase.sending;
+            _sendStep = SendStep.uploading;
+            _uploadSent = p.uploadSent;
+            _uploadTotal = p.uploadTotal;
+          });
+        case PrefetchState.idle || PrefetchState.preparing:
+          _set(() {
+            _phase = HdPostPhase.preparing;
+            _stage = p.stage;
+            _prepareProgress = p.progress;
+          });
+        case PrefetchState.ready || PrefetchState.failed:
+          break;
+      }
+    }
+
+    if (p.state != PrefetchState.ready && p.state != PrefetchState.failed) {
+      mirror();
+      p.addListener(mirror);
+      try {
+        await p.done;
+      } finally {
+        p.removeListener(mirror);
+      }
+    }
+    if (_disposed || _closing) throw const _Stop();
+    p.handOff();
+    _prepared = p.prepared;
+    _objectKey = p.objectKey;
   }
 
   Future<PreparedMedia> _prepare() async {
@@ -305,6 +357,7 @@ class HdPostFlowController extends ChangeNotifier {
 
     if (_firstConnect) {
       _set(() => _phase = HdPostPhase.connected);
+      unawaited(ConnectionReminderService.instance.askPermissionOnce());
       if (!await _awaitDecision()) throw const _Stop();
     }
   }
@@ -342,6 +395,7 @@ class HdPostFlowController extends ChangeNotifier {
       case QuotaNext.adReady:
         return;
       case QuotaNext.watchAd:
+        RewardedAdService.instance.preload(); // ready by the time they tap Watch ad
         _set(() => _phase = HdPostPhase.unlock);
         if (!await _awaitDecision()) throw const _Stop();
       case QuotaNext.upgrade:
@@ -439,7 +493,42 @@ class HdPostFlowController extends ChangeNotifier {
       if (!await _fail(msg)) throw const _Stop();
       throw ApiException(status: 0, code: ApiErrorCode.sendFailed, message: msg, details: {'retry': true});
     }
-    if (currentJob.inChat) _set(() => _sendStep = SendStep.delivered);
+    if (currentJob.inChat) {
+      _set(() {
+        _sendStep = SendStep.delivered;
+        _deliveryConfirmed = true;
+      });
+    } else {
+      _lastJobId = job.id;
+    }
+  }
+
+  /// Whether WhatsApp confirmed the last post reached the chat. The Ready
+  /// screen only says "in your chat" once this is true.
+  bool _deliveryConfirmed = false;
+  bool get deliveryConfirmed => _deliveryConfirmed;
+  String? _lastJobId;
+
+  /// After Ready appears unconfirmed, keep checking quietly (every 5 s, up
+  /// to 5 minutes) so the screen can switch to "in your chat".
+  Future<void> _watchDelivery() async {
+    final id = _lastJobId;
+    if (id == null || _deliveryConfirmed) return;
+    final deadline = DateTime.now().add(const Duration(minutes: 5));
+    while (!_disposed && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(seconds: 5));
+      if (_disposed) return;
+      try {
+        final job = await _backend.api.sendStatus(id);
+        if (job.inChat) {
+          _set(() => _deliveryConfirmed = true);
+          return;
+        }
+        if (job.status == SendStatus.failed) return;
+      } on ApiException {
+        // Keep trying until the deadline.
+      }
+    }
   }
 
   Future<void> _handleSendError(ApiException e) async {
@@ -642,6 +731,7 @@ class HdPostFlowController extends ChangeNotifier {
 
   Future<void> cancel() async {
     if (_phase == HdPostPhase.preparing) await _preparer.cancel();
+    await prefetch?.cancel(); // no-op once handed off
     final abort = _abortUpload;
     if (abort != null && !abort.isCompleted) abort.complete();
     if (_closing) return;

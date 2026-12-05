@@ -14,6 +14,7 @@ import '../api/api_log.dart';
 import '../api/api_models.dart';
 import '../api/hd_api.dart';
 import 'billing_service.dart';
+import 'connection_reminder_service.dart';
 
 enum BackendStatus { starting, ready, offline }
 
@@ -159,6 +160,8 @@ class HdBackend extends ChangeNotifier {
     }
     final user = session.user;
     if (user != null) await BillingService.instance.logIn(user.id);
+    // Every session change can move the 24-hour window.
+    unawaited(ConnectionReminderService.instance.sync(session));
   }
 
   Future<void> _loadQuotaQuietly() async {
@@ -287,6 +290,7 @@ class HdBackend extends ChangeNotifier {
     await BillingService.instance.logOut();
     await (await SharedPreferences.getInstance()).remove(_devPhoneKey);
     session = const Session.unlinked();
+    unawaited(ConnectionReminderService.instance.sync(session));
     quota = null;
     notifyListeners();
   }
@@ -295,6 +299,7 @@ class HdBackend extends ChangeNotifier {
     await api.deleteMe();
     await BillingService.instance.logOut();
     session = const Session.unlinked();
+    unawaited(ConnectionReminderService.instance.sync(session));
     quota = null;
     notifyListeners();
   }
