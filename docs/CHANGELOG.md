@@ -28,8 +28,8 @@ Add a new section at the top of the history, using this template:
 
 ---
 
-## 2026-12-07 18:06 +0100 · Preparing progress no longer restarts
-**Commit:** uncommitted (branch `redesign`)
+## 2026-12-10 03:05 +0100 · Preparing progress no longer restarts
+**Commit:** `a7aa41f` (branch `redesign`)
 
 **What changed**
 - The "Getting it ready" percentage (Post confirm and the Prepare step)
@@ -58,8 +58,8 @@ Add a new section at the top of the history, using this template:
 
 ---
 
-## 2026-12-07 16:19 +0100 · 3.0 redesign: new look, layout and app icon
-**Commit:** uncommitted (branch `redesign`)
+## 2026-12-10 03:05 +0100 · 3.0 redesign: new look, layout and app icon
+**Commit:** `a7aa41f` (branch `redesign`)
 
 **What changed**
 - **Colours:** quiet neutrals (off-white `#F5F5F3` / charcoal `#121214`)
