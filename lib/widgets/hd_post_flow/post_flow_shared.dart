@@ -12,7 +12,7 @@ class PostFlowTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+      style: Theme.of(context).textTheme.displaySmall?.copyWith(fontSize: 32, height: 1.04),
     );
   }
 }
@@ -27,7 +27,7 @@ class PostFlowBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: TextStyle(fontSize: 14, height: 1.45, color: context.appPalette.secondaryText),
+      style: TextStyle(fontSize: 15, height: 1.45, fontWeight: FontWeight.w500, color: context.appPalette.secondaryText),
     );
   }
 }

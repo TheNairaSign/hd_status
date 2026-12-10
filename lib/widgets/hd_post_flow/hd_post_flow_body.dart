@@ -32,8 +32,10 @@ class HdPostFlowBody extends StatelessWidget {
           asIs: c.canUploadCurrentUnchanged,
           limitMb: c.limitMb,
           clipPrefix: c.clipPrefix,
+          duration: c.current.duration,
           stage: c.stage,
           prepareProgress: c.prepareProgress,
+          shrinking: c.shrinking,
           onCancel: c.cancel,
         ),
       HdPostPhase.connect => ConnectStepView(
@@ -84,6 +86,7 @@ class HdPostFlowBody extends StatelessWidget {
           phone: c.optionalPhone,
           thumbPath: c.thumbPath,
           isVideo: c.current.isVideo,
+          duration: c.current.duration,
           uploadSent: c.uploadSent,
           uploadTotal: c.uploadTotal,
           showPreparedStep: c.showPreparedStep,

@@ -12,7 +12,7 @@ enum PrefetchState { idle, preparing, uploading, ready, failed }
 
 /// Gets one HD post ready in the background while the user is still on Post
 /// confirm (watching the preview, typing a caption): prepares the file, and
-/// uploads it too when WhatsApp is already connected. Tapping "Post in HD"
+/// uploads it too when WhatsApp is already connected. Tapping "Send in HD"
 /// then mostly just sends. Uploading doesn't use up a post (only /v1/send
 /// does), and an upload that's never sent expires on the server.
 ///
@@ -44,6 +44,9 @@ class HdPrefetch extends ChangeNotifier {
   PrefetchState get state => _state;
   PrepareStage get stage => _stage;
   double get progress => _progress;
+
+  /// Re-encoding because the first pass came out over the size limit.
+  bool get shrinking => _preparer?.shrinking ?? false;
   int get uploadSent => _uploadSent;
   int get uploadTotal => _uploadTotal;
 

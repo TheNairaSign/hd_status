@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'home_hero.dart';
 
 enum MediaFilter { all, photos, videos }
 
@@ -48,27 +49,7 @@ class HomeFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.appPalette;
     final onSurface = Theme.of(context).colorScheme.onSurface;
-
-    Widget chip(MediaFilter f, String label) {
-      final selected = filter == f;
-      return Padding(
-        padding: const EdgeInsets.only(right: AppSpacing.sm),
-        child: ChoiceChip(
-          label: Text(label),
-          selected: selected,
-          showCheckmark: false,
-          onSelected: (_) => onFilterSelected(f),
-          selectedColor: onSurface,
-          labelStyle: TextStyle(
-            color: selected ? Theme.of(context).scaffoldBackgroundColor : null,
-            fontWeight: FontWeight.w500,
-          ),
-          shape: StadiumBorder(side: BorderSide(color: palette.border)),
-        ),
-      );
-    }
 
     Widget tool(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
       final color = active ? Theme.of(context).colorScheme.primary : onSurface;
@@ -79,7 +60,7 @@ class HomeFilterBar extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontWeight: FontWeight.w600, color: color, fontSize: 13),
+          style: TextStyle(fontWeight: FontWeight.w800, color: color, fontSize: 13),
         ),
         style: TextButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -94,18 +75,19 @@ class HomeFilterBar extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (length == MediaLength.any)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                chip(MediaFilter.all, 'All'),
-                chip(MediaFilter.photos, 'Photos'),
-                chip(MediaFilter.videos, 'Videos'),
-              ],
-            ),
+        if (length == MediaLength.any) ...[
+          SegmentedTabs<MediaFilter>(
+            values: const [MediaFilter.all, MediaFilter.videos, MediaFilter.photos],
+            selected: filter,
+            label: (f) => switch (f) {
+              MediaFilter.all => 'All',
+              MediaFilter.videos => 'Videos',
+              MediaFilter.photos => 'Photos',
+            },
+            onSelected: onFilterSelected,
           ),
-        const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: AppSpacing.sm),
+        ],
         Row(
           children: [
             Expanded(
@@ -131,7 +113,7 @@ class HomeFilterBar extends StatelessWidget {
                 minimumSize: const Size(0, 40),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              child: Text(selecting ? 'Cancel' : 'Select', style: const TextStyle(fontWeight: FontWeight.w600)),
+              child: Text(selecting ? 'Cancel' : 'Select', style: const TextStyle(fontWeight: FontWeight.w800)),
             ),
           ],
         ),

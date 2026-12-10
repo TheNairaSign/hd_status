@@ -112,7 +112,7 @@ class _LongVideoScreenState extends State<LongVideoScreen> {
               _buildMediaPreview(context),
               Text(
                 'This will become ${segments.length} clips',
-                style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                style: textTheme.headlineSmall?.copyWith(fontSize: 28),
               ),
               const SizedBox(height: AppSpacing.md),
               Text(
@@ -149,7 +149,6 @@ class _LongVideoScreenState extends State<LongVideoScreen> {
 
   Widget _buildMediaPreview(BuildContext context) {
     final palette = context.appPalette;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final info = widget.mediaInfo;
     // Unused for video-only preview
     final hasThumb = info.thumbnailPath != null && File(info.thumbnailPath!).existsSync();
@@ -157,7 +156,7 @@ class _LongVideoScreenState extends State<LongVideoScreen> {
       width: double.infinity,
       height: 240,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1C2622) : const Color(0xFFEFEFEF),
+        color: context.appPalette.media,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: palette.border),
         boxShadow: [

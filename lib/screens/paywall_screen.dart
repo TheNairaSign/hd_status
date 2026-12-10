@@ -266,7 +266,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(widget.heading, style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Text(widget.heading, style: textTheme.headlineSmall?.copyWith(fontSize: 28)),
               const SizedBox(height: AppSpacing.md),
               const _Benefit('More HD posts every day'),
               const _Benefit('No ads to unlock posts'),

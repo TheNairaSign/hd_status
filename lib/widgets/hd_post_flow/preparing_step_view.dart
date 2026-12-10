@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../hd/hd_media.dart';
-import '../hd_widgets.dart';
+import 'post_timeline_view.dart';
 
-/// Preparing step wrapper around [PreparingView] that derives the encoding
-/// labels and progress fraction from the active [PrepareStage].
+/// Preparing phase: the post timeline with "Prepare" active, its note and
+/// progress derived from the active [PrepareStage].
 class PreparingStepView extends StatelessWidget {
   const PreparingStepView({
     super.key,
@@ -13,16 +13,22 @@ class PreparingStepView extends StatelessWidget {
     required this.asIs,
     required this.limitMb,
     required this.clipPrefix,
+    required this.duration,
     required this.stage,
     required this.prepareProgress,
     required this.onCancel,
+    this.shrinking = false,
   });
+
+  /// Re-encoding because the first pass came out over the size limit.
+  final bool shrinking;
 
   final String? thumbPath;
   final bool isVideo;
   final bool asIs;
   final int limitMb;
   final String clipPrefix;
+  final Duration duration;
   final PrepareStage stage;
   final double prepareProgress;
   final VoidCallback onCancel;
@@ -30,28 +36,31 @@ class PreparingStepView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final encodeLabel = asIs
-        ? 'Checking your video'
+        ? 'Checking your video · uploading as it is'
         : isVideo
             ? 'Encoding H.264 to fit $limitMb MB'
             : 'Preparing a JPEG under $limitMb MB';
+    final note = switch (stage) {
+      PrepareStage.reading => isVideo ? 'Reading video' : 'Reading photo',
+      PrepareStage.encoding => shrinking ? 'Making it smaller to fit $limitMb MB' : encodeLabel,
+      PrepareStage.checking => 'Checking the file',
+    };
 
-    return PreparingView(
+    return HdPostTimelineView(
       thumbPath: thumbPath,
       isVideo: isVideo,
-      title: '$clipPrefix$encodeLabel',
-      subtitle: asIs
-          ? 'Uploading as it is · no re-encode'
-          : isVideo
-              ? 'For WhatsApp · H.264 · up to $limitMb MB'
-              : 'For WhatsApp · JPEG · up to $limitMb MB',
-      steps: [isVideo ? 'Reading video' : 'Reading photo', encodeLabel, 'Checking the file'],
-      stageIndex: stage.index,
-      progress: switch (stage) {
+      mediaLabel: postMediaLabel(clipPrefix: clipPrefix, isVideo: isVideo, duration: duration),
+      destination: 'To your WhatsApp chat with HD Status',
+      headline: 'Getting it ready',
+      active: PostStage.prepare,
+      activeProgress: switch (stage) {
         PrepareStage.reading => 0.05,
         PrepareStage.encoding => 0.05 + prepareProgress * 0.85,
         PrepareStage.checking => 0.95,
       },
-      onCancel: onCancel,
+      notes: {...pendingStageNotes, PostStage.prepare: note},
+      actionLabel: 'Cancel',
+      onAction: onCancel,
     );
   }
 }

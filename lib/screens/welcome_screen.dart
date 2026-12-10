@@ -148,7 +148,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                           height: 4,
                           decoration: BoxDecoration(
                             color: _currentPage == 0
-                                ? Theme.of(context).colorScheme.primary
+                                ? palette.ink
                                 : (isDark
                                     ? Colors.white.withValues(alpha: 0.2)
                                     : palette.border),
@@ -171,7 +171,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                           height: 4,
                           decoration: BoxDecoration(
                             color: _currentPage == 1
-                                ? Theme.of(context).colorScheme.primary
+                                ? palette.ink
                                 : (isDark
                                     ? Colors.white.withValues(alpha: 0.2)
                                     : palette.border),
@@ -239,13 +239,12 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 260),
+                constraints: const BoxConstraints(maxWidth: 320),
                 child: Text(
                   'HD posts through your own WhatsApp chat',
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 28,
-                        height: 1.15,
+                  style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                        fontSize: 34,
+                        height: 1.04,
                         color: Theme.of(context).colorScheme.onSurface,
                       ),
                 ),
@@ -313,10 +312,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 constraints: const BoxConstraints(maxWidth: 280),
                 child: Text(
                   'Split long videos automatically',
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 28,
-                        height: 1.15,
+                  style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                        fontSize: 34,
+                        height: 1.04,
                         color: Theme.of(context).colorScheme.onSurface,
                       ),
                 ),
@@ -346,208 +344,148 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     );
   }
 
+  /// Slide 1 graphic: a chat bubble from HD Status holding an HD photo,
+  /// with a "Forward → My status" chip.
   Widget _buildStackedHeroCards() {
-    return SizedBox(
-      width: 270,
-      height: 220,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Background Landscape Card (Tilted Left)
-          Transform.translate(
-            offset: const Offset(-22, 0),
-            child: Transform.rotate(
-              angle: -0.16, // approx -9 degrees
+    return Builder(builder: (context) {
+      final palette = context.appPalette;
+      final scheme = Theme.of(context).colorScheme;
+      return SizedBox(
+        width: 280,
+        height: 230,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              left: 0,
+              top: 0,
               child: Container(
-                width: 160,
-                height: 195,
+                width: 230,
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.12),
-                      blurRadius: 16,
-                      offset: const Offset(0, 8),
+                  color: scheme.surface,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(6),
+                    topRight: Radius.circular(24),
+                    bottomLeft: Radius.circular(24),
+                    bottomRight: Radius.circular(24),
+                  ),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                      child: Text('HD Status',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: palette.secondaryText)),
+                    ),
+                    Container(
+                      height: 150,
+                      decoration: BoxDecoration(color: palette.media, borderRadius: BorderRadius.circular(16)),
+                      alignment: Alignment.topRight,
+                      padding: const EdgeInsets.all(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(color: palette.ink, borderRadius: BorderRadius.circular(8)),
+                        child: Text('HD',
+                            style: TextStyle(
+                                fontFamily: AppFonts.display,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: palette.onInk)),
+                      ),
                     ),
                   ],
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
-                  child: Image.asset(
-                    'assets/images/welcome_bg.png',
-                    fit: BoxFit.cover,
-                  ),
-                ),
               ),
             ),
-          ),
-          // Foreground Portrait Card (Tilted Right)
-          Transform.translate(
-            offset: const Offset(18, -4),
-            child: Transform.rotate(
-              angle: 0.10, // approx +5.7 degrees
+            Positioned(
+              right: 0,
+              bottom: 0,
               child: Container(
-                width: 160,
-                height: 195,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.22),
-                      blurRadius: 24,
-                      offset: const Offset(0, 12),
-                    ),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(16)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.forward_rounded, size: 18, color: scheme.onPrimary),
+                    const SizedBox(width: 6),
+                    Text('My status',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: scheme.onPrimary)),
                   ],
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(24),
-                  child: Image.asset(
-                    'assets/images/welcome_fg.png',
-                    fit: BoxFit.cover,
-                  ),
-                ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
+          ],
+        ),
+      );
+    });
   }
 
+  /// Slide 2 graphic: one long video bar cut into Status-length clips.
   Widget _buildVideoSplitHeroCard(BuildContext context, bool isDark) {
     final palette = context.appPalette;
-
-    return SizedBox(
-      width: 270,
-      height: 220,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Main Video Thumbnail Container
-          Container(
-            width: 240,
-            height: 180,
+    final scheme = Theme.of(context).colorScheme;
+    Widget clip(String label, String length, {required bool first}) => Expanded(
+          child: Container(
+            height: 120,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.18),
-                  blurRadius: 20,
-                  offset: const Offset(0, 10),
-                ),
+              color: first ? scheme.primary : palette.media,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: TextStyle(
+                        fontFamily: AppFonts.display,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: first ? scheme.onPrimary : scheme.onSurface)),
+                const Spacer(),
+                Text(length,
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: first ? scheme.onPrimary : palette.secondaryText)),
               ],
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.asset(
-                    'assets/images/welcome_video.png',
-                    fit: BoxFit.cover,
-                  ),
-                  // Dark gradient overlay
-                  Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.transparent,
-                          Colors.black.withValues(alpha: 0.6),
-                        ],
-                      ),
-                    ),
-                  ),
-                  // Centered Play Button Icon
-                  Center(
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.2),
-                            blurRadius: 12,
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.play_arrow_rounded,
-                        color: Color(0xFF006B55),
-                        size: 30,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
-
-          // Floating Split Segment Chips overlay at bottom
-          Positioned(
-            bottom: 6,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1C2622) : Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: palette.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.1),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildClipChip(context, 'Clip 1', '0:30', isPrimary: true),
-                  const SizedBox(width: 6),
-                  _buildClipChip(context, 'Clip 2', '0:30', isPrimary: false),
-                  const SizedBox(width: 6),
-                  _buildClipChip(context, 'Clip 3', '0:28', isPrimary: false),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildClipChip(BuildContext context, String label, String duration, {required bool isPrimary}) {
-    final primaryColor = Theme.of(context).colorScheme.primary;
-    final palette = context.appPalette;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: isPrimary
-            ? primaryColor.withValues(alpha: 0.15)
-            : palette.border.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+        );
+    return SizedBox(
+      width: 280,
+      height: 220,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
-            Icons.movie_rounded,
-            size: 11,
-            color: isPrimary ? primaryColor : palette.secondaryText,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            '$label ($duration)',
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: isPrimary ? FontWeight.w700 : FontWeight.w500,
-              color: isPrimary ? primaryColor : palette.secondaryText,
+          Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: scheme.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.border),
             ),
+            child: Row(
+              children: [
+                Icon(Icons.movie_outlined, size: 18, color: palette.secondaryText),
+                const SizedBox(width: 8),
+                const Text('Your video', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                const Spacer(),
+                Text('4:12', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: palette.secondaryText)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              clip('1', '1:30', first: true),
+              clip('2', '1:30', first: false),
+              clip('3', '1:12', first: false),
+            ],
           ),
         ],
       ),
@@ -557,43 +495,20 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   Widget _buildBadge(BuildContext context, bool isDark, String label) {
     final palette = context.appPalette;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E2623) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.12) : palette.border,
-          width: 1,
-        ),
-        boxShadow: isDark
-            ? []
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: palette.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: const BoxDecoration(
-              color: Color(0xFF00B87C),
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 8),
+          Icon(Icons.check_rounded, size: 15, color: palette.success),
+          const SizedBox(width: 6),
           Text(
             label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.onSurface),
           ),
         ],
       ),

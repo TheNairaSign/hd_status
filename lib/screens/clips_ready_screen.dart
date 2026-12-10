@@ -43,7 +43,7 @@ class ClipsReadyScreen extends StatelessWidget {
             children: [
               Text(
                 lockedCount > 0 ? '${clips.length} ready · $lockedCount need Pro' : '${clips.length} clips ready',
-                style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                style: textTheme.headlineSmall?.copyWith(fontSize: 28),
               ),
               const SizedBox(height: AppSpacing.lg),
               Expanded(
@@ -259,7 +259,6 @@ class _ClipTileState extends State<_ClipTile> {
   @override
   Widget build(BuildContext context) {
     final palette = context.appPalette;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final hasThumb = _probedInfo?.thumbnailPath != null && File(_probedInfo!.thumbnailPath!).existsSync();
 
     return Container(
@@ -285,7 +284,7 @@ class _ClipTileState extends State<_ClipTile> {
                 onTap: () => _showPreviewModal(context),
                 child: Container(
                   width: double.infinity,
-                  color: isDark ? const Color(0xFF1A2420) : const Color(0xFFEFEFEF),
+                  color: context.appPalette.media,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [

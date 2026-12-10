@@ -17,15 +17,17 @@ class MediaBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: color ?? Colors.black.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(5),
+        color: color ?? const Color(0xB8121214),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         text,
         style: TextStyle(
-          color: color != null ? Theme.of(context).colorScheme.onPrimary : Colors.white,
+          color: color != null
+              ? Theme.of(context).colorScheme.onPrimary
+              : Colors.white,
           fontSize: 11,
           fontWeight: FontWeight.w700,
         ),
@@ -44,8 +46,10 @@ class MediaTile extends StatelessWidget {
     required this.selectedOrder,
     required this.onTap,
     required this.onLongPress,
+    this.radius = 16,
   });
 
+  final double radius;
   final AssetEntity asset;
   final Future<Uint8List?> thumb;
   final bool selecting;
@@ -63,62 +67,74 @@ class MediaTile extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          FutureBuilder<Uint8List?>(
-            future: thumb,
-            builder: (context, snap) {
-              final bytes = snap.data;
-              if (bytes == null) {
-                return Container(color: context.appPalette.border.withValues(alpha: 0.4));
-              }
-              return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
-            },
-          ),
-          if (selected)
-            DecoratedBox(
-              decoration: BoxDecoration(border: Border.all(color: primary, width: 3)),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            FutureBuilder<Uint8List?>(
+              future: thumb,
+              builder: (context, snap) {
+                final bytes = snap.data;
+                if (bytes == null) {
+                  return Container(color: context.appPalette.media);
+                }
+                return Image.memory(
+                  bytes,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                );
+              },
             ),
-          if (isVideo)
-            Positioned(
-              left: 6,
-              bottom: 6,
-              child: MediaBadge(text: formatClock(asset.videoDuration)),
-            ),
-          if (long && !selecting)
-            Positioned(
-              right: 6,
-              top: 6,
-              child: MediaBadge(text: 'Split', color: primary),
-            ),
-          if (selecting)
-            Positioned(
-              right: 6,
-              top: 6,
-              child: Container(
-                width: 22,
-                height: 22,
+            if (selected)
+              DecoratedBox(
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: selected ? primary : Colors.black.withValues(alpha: 0.15),
-                  border: Border.all(color: Colors.white, width: 1.5),
+                  border: Border.all(color: primary, width: 3),
+                  borderRadius: BorderRadius.circular(radius),
                 ),
-                child: selected
-                    ? Center(
-                        child: Text(
-                          '$selectedOrder',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Theme.of(context).colorScheme.onPrimary,
-                          ),
-                        ),
-                      )
-                    : null,
               ),
-            ),
-        ],
+            if (isVideo)
+              Positioned(
+                left: 6,
+                bottom: 6,
+                child: MediaBadge(text: formatClock(asset.videoDuration)),
+              ),
+            if (long && !selecting)
+              Positioned(
+                right: 6,
+                top: 6,
+                child: MediaBadge(text: 'Split', color: primary),
+              ),
+            if (selecting)
+              Positioned(
+                right: 6,
+                top: 6,
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected
+                        ? primary
+                        : Colors.black.withValues(alpha: 0.15),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: selected
+                      ? Center(
+                          child: Text(
+                            '$selectedOrder',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.onPrimary,
+                            ),
+                          ),
+                        )
+                      : null,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

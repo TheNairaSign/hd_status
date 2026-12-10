@@ -31,13 +31,7 @@ class PrimaryButton extends StatelessWidget {
           );
     return SizedBox(
       width: double.infinity,
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          )
-        ),
-        onPressed: onPressed, child: child),
+      child: ElevatedButton(onPressed: onPressed, child: child),
     );
   }
 }

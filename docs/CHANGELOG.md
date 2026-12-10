@@ -28,6 +28,103 @@ Add a new section at the top of the history, using this template:
 
 ---
 
+## 2026-12-07 18:06 +0100 · Preparing progress no longer restarts
+**Commit:** uncommitted (branch `redesign`)
+
+**What changed**
+- The "Getting it ready" percentage (Post confirm and the Prepare step)
+  used to run 0→100% again for every encode pass. Now it climbs once.
+- If a video needs another pass because it came out over WhatsApp's size
+  limit, the line says "Making it smaller to fit WhatsApp…".
+
+**How it works**
+- `HdMediaPreparer._prepareVideo` re-encodes up to 4 times when the output
+  is over the target size (Android's VBR quality floor can ignore the
+  requested bitrate). Each pass now fills its own share of one bar (ending
+  at 60%, 85%, 95% and 99%) instead of reporting 0–100% by itself.
+- "Checking" (100%) is reported only once the file fits.
+- `HdMediaPreparer.shrinking` (true from the second pass on) is passed up
+  through `HdPrefetch.shrinking` and `HdPostFlowController.shrinking` to the
+  status text.
+
+**Notes**
+- Analyzer clean, 50 tests pass. Not yet tested on a device.
+
+**Files:** `lib/hd/hd_media.dart`, `lib/hd/hd_prefetch.dart`,
+`lib/hd/hd_post_flow_controller.dart`,
+`lib/widgets/hd_post_flow/preparing_step_view.dart`,
+`lib/widgets/hd_post_flow/hd_post_flow_body.dart`,
+`lib/screens/post_confirm_screen.dart`
+
+---
+
+## 2026-12-07 16:19 +0100 · 3.0 redesign: new look, layout and app icon
+**Commit:** uncommitted (branch `redesign`)
+
+**What changed**
+- **Colours:** quiet neutrals (off-white `#F5F5F3` / charcoal `#121214`)
+  with one coral accent (`#BF4019` light, `#F07050` dark), used only for the
+  main button, progress and the connection ring. Green only means
+  done/delivered.
+- **Fonts:** Bricolage Grotesque for headings, Manrope for everything else
+  (replaces DM Sans). File facts use tabular figures instead of monospace.
+- **Home:**
+  - a greeting with "What are we posting today?";
+  - a ring showing how much of the 24-hour WhatsApp window is left (when
+    connected);
+  - an All / Videos / Photos switch;
+  - a Recent strip;
+  - a staggered 3-column grid with rounded tiles.
+- **Post confirm:** the media fills the screen, with caption, background
+  upload status and **Send in HD** (was "Post in HD") in a bottom panel.
+- **Post flow:** Preparing and Sending are now one timeline (Prepare →
+  Upload → Send → In your chat → Forward to Status) whose steps light up in
+  turn.
+- **Ready:** a three-card swipe guide for forwarding to Status, with an
+  "In your chat" / "On its way" pill.
+- **Welcome:** the photo collages are replaced by drawn graphics (a chat
+  bubble, and a video cut into clips).
+- **App icon:** a coral Status-style ring around "HD" on near-black,
+  adaptive on Android 8+.
+- All posting behaviour is unchanged.
+
+**How it works**
+- **Theme:** `AppColors` holds the new palette, checked for WCAG AA
+  contrast (≥ 4.5:1 for body text on its background). New roles
+  (`faintText`, `media`, `success`, `successSoft`, `ink`, `onInk`) are in
+  `AppPaletteExtension`. `AppFonts` and `AppRadius` hold the families and
+  corner radii.
+- **Fonts:** static TTFs downloaded from Google Fonts and bundled in
+  `assets/fonts`. Their SIL OFL licences are in `assets/licenses` and are
+  registered with Flutter's licence page in `main.dart`.
+- **Timeline:** `HdTimeline` (`hd_widgets.dart`) draws the stages.
+  `HdPostTimelineView` (`hd_post_flow/post_timeline_view.dart`) is shared by
+  `PreparingStepView` and `SendingStepView`, so the controller's phases are
+  untouched.
+- **Grid:** `SliverMasonryGrid` from `flutter_staggered_grid_view`. Each
+  tile keeps its media's proportions (clamped 0.6–1.33), and thumbnails are
+  requested at that aspect.
+- **Icon:** `tool/generate_app_icon_test.dart` draws it with the bundled
+  font and writes every Android/iOS size. Run it with
+  `flutter test tool/generate_app_icon_test.dart`. iOS copies are flattened
+  to RGB because the App Store rejects alpha.
+
+**Notes**
+- Verified with `flutter analyze`, the 50 tests, and Android/iOS release
+  builds. Not yet tested on a device.
+- The design preview's accent was `#C8461F`. The app uses `#BF4019` so
+  coral text on the light background also passes 4.5:1.
+
+**Files:** `lib/theme/app_theme.dart`, `lib/main.dart`,
+`lib/widgets/hd_widgets.dart`, `lib/widgets/primary_button.dart`,
+`lib/widgets/home/*`, `lib/widgets/hd_post_flow/*`,
+`lib/screens/home_screen.dart`, `lib/screens/post_confirm_screen.dart`,
+`lib/screens/welcome_screen.dart`, `pubspec.yaml`, `assets/fonts`,
+`assets/licenses`, `tool/generate_app_icon_test.dart`, Android
+`res/mipmap-*` and `values/colors.xml`, iOS `AppIcon.appiconset`
+
+---
+
 ## 2026-12-05 05:39 +0100 · Seamless posting
 **Commit:** `6c2fe6d`
 

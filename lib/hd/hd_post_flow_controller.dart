@@ -135,6 +135,10 @@ class HdPostFlowController extends ChangeNotifier {
   bool get canUploadCurrentUnchanged => current.isVideo && canUploadUnchanged(current, _backend.config!.videoLimit);
   PrepareStage get stage => _stage;
   double get prepareProgress => _prepareProgress;
+  bool _shrinking = false;
+
+  /// Re-encoding a video that came out over the size limit.
+  bool get shrinking => _shrinking;
 
   bool get reconnecting => _reconnecting;
   String get connectMessage => _reconnecting
@@ -292,6 +296,7 @@ class HdPostFlowController extends ChangeNotifier {
             _phase = HdPostPhase.preparing;
             _stage = p.stage;
             _prepareProgress = p.progress;
+            _shrinking = p.shrinking;
           });
         case PrefetchState.ready || PrefetchState.failed:
           break;
@@ -326,6 +331,7 @@ class HdPostFlowController extends ChangeNotifier {
           onProgress: (stage, progress) => _set(() {
             _stage = stage;
             _prepareProgress = progress;
+            _shrinking = _preparer.shrinking;
           }),
         );
       } on HdPrepareException catch (e) {

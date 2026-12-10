@@ -117,7 +117,7 @@ class _LongVideoHdScreenState extends State<LongVideoHdScreen> {
                             Eyebrow('Long video', color: Theme.of(context).colorScheme.primary),
                             const SizedBox(height: 2),
                             Text(info.durationLabel,
-                                style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+                                style: textTheme.headlineSmall?.copyWith(fontSize: 28)),
                             Text(meta, style: monoStyle(context, size: 12)),
                           ],
                         ),

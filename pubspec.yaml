@@ -61,6 +61,7 @@ dependencies:
   image_picker_platform_interface: ^2.11.2
   flutter_local_notifications: ^22.3.3
   timezone: ^0.11.1
+  flutter_staggered_grid_view: ^0.7.0
 
 dev_dependencies:
   flutter_test:
@@ -85,20 +86,31 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/images/
+    - assets/licenses/
 
   fonts:
-    - family: DM Sans
+    # Headings. Static instances from Google Fonts (SIL OFL 1.1, licence in
+    # assets/licenses/).
+    - family: Bricolage Grotesque
       fonts:
-        - asset: assets/fonts/DMSans-Regular.ttf
-        - asset: assets/fonts/DMSans-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/DMSans-SemiBold.ttf
+        - asset: assets/fonts/BricolageGrotesque-SemiBold.ttf
           weight: 600
-        - asset: assets/fonts/DMSans-Bold.ttf
+        - asset: assets/fonts/BricolageGrotesque-Bold.ttf
           weight: 700
-        - asset: assets/fonts/DMSans-Italic.ttf
-          style: italic
+        - asset: assets/fonts/BricolageGrotesque-ExtraBold.ttf
+          weight: 800
+    # Body text. Google Fonts (SIL OFL 1.1).
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope-Regular.ttf
+        - asset: assets/fonts/Manrope-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Manrope-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Manrope-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Manrope-ExtraBold.ttf
+          weight: 800
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

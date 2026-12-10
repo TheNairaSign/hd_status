@@ -227,7 +227,7 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
                             _Step.intro => Icon(Icons.chat_outlined, size: 40, color: primary),
                           },
                           const SizedBox(height: AppSpacing.lg),
-                          Text(title, style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                          Text(title, style: textTheme.headlineSmall?.copyWith(fontSize: 28)),
                           const SizedBox(height: AppSpacing.sm),
                           Text(body, style: TextStyle(fontSize: 14, height: 1.45, color: palette.secondaryText)),
                           const SizedBox(height: AppSpacing.lg),

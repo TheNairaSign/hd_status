@@ -11,7 +11,7 @@ involved, and the edge cases.
 **What the user sees.** As soon as Post confirm opens, a small line appears
 under the media details: "Getting it ready in the background… 42%", then
 "Uploading in the background… 80%", then "Uploaded · ready to send". When they
-tap **Post in HD**, the post usually goes straight to sending.
+tap **Send in HD**, the post usually goes straight to sending.
 
 **How it works.**
 
@@ -23,7 +23,7 @@ tap **Post in HD**, the post usually goes straight to sending.
    connected (`HdBackend.linked`), it also asks for an upload URL
    (`POST /v1/media/upload-url`) and uploads the file. It keeps the result as
    `prepared` (the file) and `objectKey` (where the server stored it).
-3. Tapping **Post in HD** passes the prefetch to `HdPostFlowScreen`, which
+3. Tapping **Send in HD** passes the prefetch to `HdPostFlowScreen`, which
    passes it to `HdPostFlowController`.
 4. For the first item, `HdPostFlowController._adoptPrefetch()` takes it over:
    - If the prefetch is still running, the flow waits for it and mirrors its

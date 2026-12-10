@@ -24,12 +24,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('HD posts through your own WhatsApp chat'), findsOneWidget);
-    expect(find.text('Ready for your next Status?'), findsNothing);
+    expect(find.text('What are we posting today?'), findsNothing);
 
     await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Ready for your next Status?'), findsOneWidget);
+    expect(find.text('What are we posting today?'), findsOneWidget);
     expect(find.text('HD posts through your own WhatsApp chat'), findsNothing);
   });
 
@@ -39,7 +39,7 @@ void main() {
     await tester.pumpWidget(const HdStatusApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Ready for your next Status?'), findsOneWidget);
+    expect(find.text('What are we posting today?'), findsOneWidget);
     expect(find.text('HD posts through your own WhatsApp chat'), findsNothing);
   });
 }

@@ -177,6 +177,14 @@ class HdMediaPreparer {
   StreamSubscription<EncodeEvent>? _sub;
   Completer<bool>? _done;
   bool _cancelled = false;
+  int _pass = 0;
+
+  /// True while re-encoding a video that came out over the size limit.
+  bool get shrinking => _pass > 0;
+
+  /// Share of the progress bar each encode pass ends at. A retry continues
+  /// from where the previous pass stopped instead of starting again at 0%.
+  static const _passEnds = [0.6, 0.85, 0.95, 0.99];
 
   /// Native cancel emits no event, so the pending encode is completed here
   /// or `prepare` would wait forever.
@@ -192,6 +200,7 @@ class HdMediaPreparer {
     void Function(PrepareStage stage, double progress)? onProgress,
   }) async {
     _cancelled = false;
+    _pass = 0;
     onProgress?.call(PrepareStage.reading, 0);
     if (!File(source.info.filePath).existsSync()) {
       throw const HdPrepareException("This file isn't on your phone any more.");
@@ -251,18 +260,26 @@ class HdMediaPreparer {
     // pixel count), so drop a resolution tier on each later attempt. This
     // is only a fallback for such devices; the planned resolution is always
     // the 1080p box.
-    for (var attempt = 0; attempt < 4; attempt++) {
+    for (var attempt = 0; attempt < _passEnds.length; attempt++) {
       if (_cancelled) throw const HdPrepareException('Cancelled');
+      _pass = attempt;
+      final from = attempt == 0 ? 0.0 : _passEnds[attempt - 1];
+      final to = _passEnds[attempt];
       final out = await SharePaths.newOutputPath('mp4', prefix: 'hd_video');
-      final ok = await _encode(source, out, plan, onProgress);
+      final ok = await _encode(
+        source,
+        out,
+        plan,
+        (stage, p) => onProgress?.call(stage, stage == PrepareStage.encoding ? from + (to - from) * p : p),
+      );
       if (_cancelled) throw const HdPrepareException('Cancelled');
       if (!ok || !File(out).existsSync()) {
         throw const HdPrepareException("We couldn't prepare this video. Try a different one.");
       }
 
-      onProgress?.call(PrepareStage.checking, 1);
       final size = File(out).lengthSync();
       if (size <= target) {
+        onProgress?.call(PrepareStage.checking, 1);
         return PreparedMedia(path: out, contentType: 'video/mp4', sizeBytes: size);
       }
       File(out).deleteSync();

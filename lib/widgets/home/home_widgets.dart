@@ -6,3 +6,4 @@ export 'home_header.dart';
 export 'home_selection_bar.dart';
 export 'home_sheets.dart';
 export 'media_tile.dart';
+export 'home_hero.dart';

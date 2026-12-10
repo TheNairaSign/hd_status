@@ -95,7 +95,7 @@ class _ResultScreenState extends State<ResultScreen> {
             children: [
               Text(
                 output.unchanged ? 'Ready to share · No changes needed' : 'Ready to share',
-                style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                style: textTheme.headlineSmall?.copyWith(fontSize: 28),
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
@@ -136,7 +136,6 @@ class _ResultScreenState extends State<ResultScreen> {
 
   Widget _buildMediaPreview(BuildContext context, ShareOutput output) {
     final palette = context.appPalette;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isVideo = output.isVideo;
     final info = _probedInfo;
 
@@ -146,7 +145,7 @@ class _ResultScreenState extends State<ResultScreen> {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1C2622) : const Color(0xFFEFEFEF),
+        color: context.appPalette.media,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: palette.border),
         boxShadow: [

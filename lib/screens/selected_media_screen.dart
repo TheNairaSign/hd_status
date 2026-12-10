@@ -304,7 +304,6 @@ class _SelectedMediaScreenState extends State<SelectedMediaScreen> {
 
   Widget _buildMediaPreview(BuildContext context, MediaInfo info) {
     final palette = context.appPalette;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isVideo = info.type == MediaType.video;
 
     final fileExists = File(info.filePath).existsSync();
@@ -314,7 +313,7 @@ class _SelectedMediaScreenState extends State<SelectedMediaScreen> {
       width: double.infinity,
       height: 240,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1C2622) : const Color(0xFFEFEFEF),
+        color: context.appPalette.media,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: palette.border),
         boxShadow: [

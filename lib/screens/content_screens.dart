@@ -154,7 +154,7 @@ class _PolicyUpdateScreenState extends State<PolicyUpdateScreen> {
                     const SizedBox(height: AppSpacing.sm),
                     Text(
                       first ? widget.page.title : 'We updated our ${widget.page.title}',
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontSize: 28),
                     ),
                   ],
                 ),
@@ -197,7 +197,7 @@ class ForceUpdateScreen extends StatelessWidget {
                 Icon(Icons.system_update_rounded, size: 44, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(height: AppSpacing.lg),
                 Text('Update HD Status',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontSize: 28)),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
                   "This version can't send HD posts any more. Update from Google Play to keep posting.",

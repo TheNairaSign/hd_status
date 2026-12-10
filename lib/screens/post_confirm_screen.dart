@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
 import '../api/api_models.dart';
@@ -17,7 +18,7 @@ import '../widgets/video_preview.dart';
 import 'hd_post_flow_screen.dart';
 
 /// Post confirm: preview, today's HD allowance, optional caption, then
-/// "Post in HD". Gates on the server quota (spec §4.1 `next`) before any
+/// "Send in HD". Gates on the server quota (spec §4.1 `next`) before any
 /// encoding starts, so a user who needs an ad or Pro finds out up front.
 class PostConfirmScreen extends StatefulWidget {
   const PostConfirmScreen({super.key, required this.source});
@@ -39,7 +40,7 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
   bool _rewardPending = false;
 
   /// Prepares (and, when connected, uploads) the post while the user is
-  /// still here, so "Post in HD" mostly just sends.
+  /// still here, so "Send in HD" mostly just sends.
   late final HdPrefetch _prefetch = HdPrefetch(widget.source);
   bool _handedToFlow = false;
 
@@ -71,7 +72,9 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
 
   /// One quiet line about the background work, under the media details.
   String? get _prefetchStatus => switch (_prefetch.state) {
-        PrefetchState.preparing => 'Getting it ready in the background… ${(_prefetch.progress * 100).round()}%',
+        PrefetchState.preparing => _prefetch.shrinking
+            ? 'Making it smaller to fit WhatsApp… ${(_prefetch.progress * 100).round()}%'
+            : 'Getting it ready in the background… ${(_prefetch.progress * 100).round()}%',
         PrefetchState.uploading => _prefetch.uploadTotal == 0
             ? 'Uploading in the background…'
             : 'Uploading in the background… ${(_prefetch.uploadSent * 100 / _prefetch.uploadTotal).round()}%',
@@ -177,7 +180,7 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
           QuotaNext.upgrade => 'Go Pro for more HD posts',
           QuotaNext.limitReached => 'Come back tomorrow',
           QuotaNext.unavailable => 'HD unavailable',
-          _ => 'Post in HD',
+          _ => 'Send in HD',
         };
 
   @override
@@ -198,105 +201,178 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
       if (!isClip) formatBytes(info.sizeBytes),
     ].join(' · ');
 
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding - 4, vertical: AppSpacing.xs),
-              child: BackLink(),
+    final palette = context.appPalette;
+    final scheme = Theme.of(context).colorScheme;
+    final prefetchStatus = _prefetchStatus;
+    final prefetchDone = _prefetch.state == PrefetchState.ready;
+
+    final Widget preview = source.isVideo
+        ? VideoPreview(
+            path: info.filePath,
+            thumbnailPath: info.thumbnailPath,
+            start: source.start,
+            end: source.end,
+            borderRadius: 0,
+          )
+        : File(info.filePath).existsSync()
+            ? Image.file(File(info.filePath), fit: BoxFit.contain, cacheWidth: 1200)
+            : Center(child: Icon(Icons.image_outlined, size: 48, color: Colors.white.withValues(alpha: 0.7)));
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // Light status-bar icons over the dark preview.
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+      backgroundColor: const Color(0xFF0E0E10),
+      body: Column(
+        children: [
+          // Full-bleed preview with the back button and file facts over it.
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(color: const Color(0xFF0E0E10), child: preview),
+                SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        IconButton(
+                          tooltip: 'Back',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                          style: IconButton.styleFrom(
+                            fixedSize: const Size(kMinTouchTarget, kMinTouchTarget),
+                            backgroundColor: const Color(0x99121214),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                        ),
+                        const Spacer(),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0x99121214),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(meta, style: monoStyle(context, color: Colors.white, weight: FontWeight.w800)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
-                children: [
-                  if (source.isVideo)
-                    // Taller than the photo frame: most Status videos are
-                    // portrait, and the player letterboxes anything else.
-                    AspectRatio(
-                      aspectRatio: 4 / 5,
-                      child: VideoPreview(
-                        path: info.filePath,
-                        thumbnailPath: info.thumbnailPath,
-                        start: source.start,
-                        end: source.end,
+          ),
+          // The sheet: caption, background-upload status and the one action.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.62),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.screenPadding,
+                    AppSpacing.md,
+                    AppSpacing.screenPadding,
+                    AppSpacing.md,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 5,
+                          decoration: BoxDecoration(color: palette.border, borderRadius: BorderRadius.circular(3)),
+                        ),
                       ),
-                    )
-                  else
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
-                      child: AspectRatio(
-                        aspectRatio: 1.15,
-                        child: File(info.filePath).existsSync()
-                            ? Image.file(File(info.filePath), fit: BoxFit.cover, cacheWidth: 900)
-                            : Container(
-                                color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
-                                child: Icon(Icons.image_outlined, size: 48, color: context.appPalette.secondaryText),
+                      const SizedBox(height: AppSpacing.lg),
+                      Row(
+                        children: [
+                          Expanded(child: Text('Ready for Status', style: textTheme.headlineSmall?.copyWith(fontSize: 28))),
+                          const SizedBox(width: AppSpacing.md),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(color: palette.ink, borderRadius: BorderRadius.circular(10)),
+                            child: Text(
+                              'HD',
+                              style: textTheme.titleMedium?.copyWith(
+                                fontFamily: AppFonts.display,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                color: palette.onInk,
                               ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(meta, style: monoStyle(context)),
-                  if (_prefetchStatus != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      _prefetchStatus!,
-                      style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary),
-                    ),
-                  ],
-                  const SizedBox(height: AppSpacing.md),
-                  const SizedBox(height: AppSpacing.xl),
-                  Text('Caption (optional)', style: textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
-                  const SizedBox(height: AppSpacing.sm),
-                  TextField(
-                    controller: _caption,
-                    maxLength: 700,
-                    minLines: 1,
-                    maxLines: 3,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      hintText: 'Add a caption',
-                      counterText: '',
-                      filled: true,
-                      fillColor: Theme.of(context).colorScheme.surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: context.appPalette.border),
+                      const SizedBox(height: AppSpacing.lg),
+                      Text('Caption (optional)',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: palette.secondaryText)),
+                      const SizedBox(height: AppSpacing.sm),
+                      TextField(
+                        controller: _caption,
+                        maxLength: 700,
+                        minLines: 1,
+                        maxLines: 3,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: const InputDecoration(hintText: 'It appears on your Status', counterText: ''),
                       ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: context.appPalette.border),
+                      if (prefetchStatus != null) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        HdCard(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 34,
+                                height: 34,
+                                padding: prefetchDone ? null : const EdgeInsets.all(9),
+                                decoration: BoxDecoration(
+                                  color: prefetchDone ? palette.successSoft : scheme.primary.withValues(alpha: 0.12),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: prefetchDone
+                                    ? Icon(Icons.check_rounded, size: 18, color: palette.success)
+                                    : const CircularProgressIndicator(strokeWidth: 2.4),
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Text(prefetchStatus, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.lg),
+                      PrimaryButton(
+                        label: _busy ? 'One moment…' : _buttonLabel(quota),
+                        icon: _busy || blocked ? null : Icons.arrow_forward_rounded,
+                        onPressed: _busy || blocked ? null : _post,
                       ),
-                    ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        'Arrives in your WhatsApp chat with HD Status',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: palette.secondaryText),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    'This caption will appear on your Status.',
-                    style: TextStyle(fontSize: 12, color: context.appPalette.secondaryText),
-                  ),
-                  const SizedBox(height: AppSpacing.xl),
-                ],
+                ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.screenPadding,
-                AppSpacing.sm,
-                AppSpacing.screenPadding,
-                AppSpacing.sm,
-              ),
-              child: Column(
-                children: [
-                  PrimaryButton(
-                    label: _busy ? 'One moment…' : _buttonLabel(quota),
-                    onPressed: _busy || blocked ? null : _post,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
+    ),
     );
   }
 }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -190,7 +191,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<Uint8List?> _thumb(AssetEntity a) =>
-      _thumbs.putIfAbsent(a.id, () => a.thumbnailDataWithSize(const ThumbnailSize.square(300), quality: 80));
+      _thumbs.putIfAbsent(a.id, () => a.thumbnailDataWithSize(_thumbSize(a), quality: 80));
+
+  /// Thumbnails keep the item's proportions (the grid is staggered), about
+  /// 360 px on the short side.
+  static ThumbnailSize _thumbSize(AssetEntity a) {
+    final aspect = _tileAspect(a);
+    return aspect >= 1
+        ? ThumbnailSize((360 * aspect).round(), 360)
+        : ThumbnailSize(360, (360 / aspect).round());
+  }
 
   // -------------------------------------------------------------- opening
 
@@ -353,8 +363,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final palette = context.appPalette;
 
     return Scaffold(
       body: SafeArea(
@@ -382,15 +390,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         (await SharedPreferences.getInstance()).setString(_dismissedKey, announcement);
                       },
                     ),
-                    const SizedBox(height: AppSpacing.xl),
-                    Text(
-                      'Ready for your next Status?',
-                      style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700, fontSize: 28, height: 1.2),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      'Tap a photo or video to post it in HD.',
-                      style: TextStyle(fontSize: 14, color: palette.secondaryText),
+                    const SizedBox(height: AppSpacing.xxl),
+                    HomeHero(
+                      linked: _backend.linked,
+                      windowRemaining: _backend.session.user?.windowRemaining ?? Duration.zero,
                     ),
                     const SizedBox(height: AppSpacing.xl),
                     if (_permission?.hasAccess ?? false)
@@ -417,6 +420,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ],
                 ),
               ),
+              ..._recent(context),
               ..._gallery(context),
               const SliverToBoxAdapter(child: SizedBox(height: 96)),
             ],
@@ -485,19 +489,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
         ),
-      SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-        sliver: SliverGrid.builder(
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            mainAxisSpacing: 4,
-            crossAxisSpacing: 4,
+      if (_showRecent)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.screenPadding, AppSpacing.xl, AppSpacing.screenPadding, AppSpacing.md),
+          sliver: SliverToBoxAdapter(
+            child: Text('All media', style: Theme.of(context).textTheme.titleLarge),
           ),
-          itemCount: _assets.length,
+        ),
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding - 4),
+        sliver: SliverMasonryGrid.count(
+          crossAxisCount: 3,
+          mainAxisSpacing: 6,
+          crossAxisSpacing: 6,
+          childCount: _assets.length,
           itemBuilder: (context, i) {
             final a = _assets[i];
             final order = _selected.indexWhere((s) => s.id == a.id);
-            return MediaTile(
+            return AspectRatio(
+              aspectRatio: _tileAspect(a),
+              child: MediaTile(
               asset: a,
               thumb: _thumb(a),
               selecting: _selecting,
@@ -507,8 +518,67 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 if (!_selecting) setState(() => _selecting = true);
                 _toggleSelect(a);
               },
+              ),
             );
           },
+        ),
+      ),
+    ];
+  }
+
+  /// Tile shape for the staggered grid: the item's own proportions, kept
+  /// between a wide 4:3 and a tall 3:5 so no tile becomes a sliver.
+  static double _tileAspect(AssetEntity a) {
+    if (a.width <= 0 || a.height <= 0) return 1;
+    final w = a.orientatedWidth.toDouble();
+    final h = a.orientatedHeight.toDouble();
+    return (w / h).clamp(0.6, 4 / 3);
+  }
+
+  /// The Recent strip shows the newest items, so only while the gallery is
+  /// in its default order and unfiltered.
+  bool get _showRecent =>
+      !_selecting &&
+      (_permission?.hasAccess ?? false) &&
+      _filter == MediaFilter.all &&
+      _sort == MediaSort.newest &&
+      !_filtersActive &&
+      _assets.length >= 6;
+
+  List<Widget> _recent(BuildContext context) {
+    if (!_showRecent) return const [];
+    final items = _assets.take(8).toList();
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.screenPadding, AppSpacing.sm, AppSpacing.screenPadding, AppSpacing.md),
+        sliver: SliverToBoxAdapter(
+          child: Text('Recent', style: Theme.of(context).textTheme.titleLarge),
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: SizedBox(
+          height: 190,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenPadding),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.md),
+            itemBuilder: (context, i) => SizedBox(
+              width: 148,
+              child: MediaTile(
+                asset: items[i],
+                thumb: _thumb(items[i]),
+                selecting: false,
+                selectedOrder: null,
+                radius: AppRadius.card,
+                onTap: () => _openAsset(items[i]),
+                onLongPress: () {
+                  setState(() => _selecting = true);
+                  _toggleSelect(items[i]);
+                },
+              ),
+            ),
+          ),
         ),
       ),
     ];
