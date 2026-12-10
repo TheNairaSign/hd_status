@@ -9,6 +9,7 @@ import '../models/share_output.dart';
 import '../services/quota_ledger.dart';
 import '../services/status_share_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hd_widgets.dart';
 import '../widgets/primary_button.dart';
 
 /// S06 Result. Displays media preview for the processed output,
@@ -86,7 +87,7 @@ class _ResultScreenState extends State<ResultScreen> {
     final output = widget.output;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Result')),
+      appBar: const HdTitleBar(title: 'Result'),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.screenPadding),

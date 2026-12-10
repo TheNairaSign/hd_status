@@ -9,11 +9,16 @@ import 'package:path_provider/path_provider.dart';
 class TempStorageService {
   Future<void> cleanupOldShareFiles({Duration maxAge = const Duration(hours: 24)}) async {
     final tempDir = await getTemporaryDirectory();
-    final shareDir = Directory(p.join(tempDir.path, 'share'));
-    if (!shareDir.existsSync()) return;
-
     final cutoff = DateTime.now().subtract(maxAge);
-    for (final entity in shareDir.listSync()) {
+    // share/: pipeline outputs. incoming/: files shared into the app.
+    for (final name in ['share', 'incoming']) {
+      final dir = Directory(p.join(tempDir.path, name));
+      if (dir.existsSync()) _deleteOlderThan(dir, cutoff);
+    }
+  }
+
+  void _deleteOlderThan(Directory dir, DateTime cutoff) {
+    for (final entity in dir.listSync()) {
       if (entity is! File) continue;
       try {
         if (entity.statSync().modified.isBefore(cutoff)) {

@@ -9,6 +9,7 @@ import '../engine/constants.dart';
 import '../models/media_info.dart';
 import '../hd/hd_media.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hd_widgets.dart';
 import '../widgets/primary_button.dart';
 import 'post_confirm_screen.dart';
 
@@ -135,7 +136,7 @@ class _ManualSplitScreenState extends State<ManualSplitScreen> {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Choose a clip')),
+      appBar: const HdTitleBar(title: 'Choose a clip'),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.screenPadding),

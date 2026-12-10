@@ -9,6 +9,7 @@ import '../api/api_models.dart';
 import '../services/backend.dart';
 import '../services/storage_check_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hd_widgets.dart';
 import '../widgets/primary_button.dart';
 
 /// Bug report / feedback (spec §8). The admin panel defines the fields;
@@ -79,7 +80,7 @@ class _FormScreenState extends State<FormScreen> {
       builder: (context, snap) {
         final def = snap.data;
         return Scaffold(
-          appBar: AppBar(title: Text(def?.title ?? '')),
+          appBar: HdTitleBar(title: def?.title ?? ''),
           body: snap.hasError
               ? Center(
                   child: TextButton(
@@ -193,6 +194,8 @@ class _FormScreenState extends State<FormScreen> {
                 children: [
                   for (var i = 1; i <= 5; i++)
                     IconButton(
+                      tooltip: '$i of 5',
+                      isSelected: (state.value ?? 0) >= i,
                       onPressed: () => state.didChange(i),
                       icon: Icon((state.value ?? 0) >= i ? Icons.star_rounded : Icons.star_outline_rounded),
                       color: Theme.of(context).colorScheme.primary,

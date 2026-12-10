@@ -8,11 +8,13 @@ import '../api/api_client.dart';
 import '../api/api_models.dart';
 import '../services/backend.dart';
 import '../services/connection_reminder_service.dart';
+import '../services/post_notification_service.dart';
 import '../services/rewarded_ad_service.dart';
 import '../widgets/hd_post_flow/sending_step_view.dart';
 import 'hd_gate.dart';
 import 'hd_media.dart';
 import 'hd_prefetch.dart';
+import 'pending_post.dart';
 
 enum HdPostPhase {
   preparing,
@@ -181,7 +183,13 @@ class HdPostFlowController extends ChangeNotifier {
 
   // --------------------------------------------------------------- lifecycle
 
-  void start() => unawaited(_run());
+  void start() {
+    // Saved so the post can be finished if the app is killed mid-way.
+    unawaited(_pending.begin(sources));
+    unawaited(_run());
+  }
+
+  final _pending = PendingPostStore.instance;
 
   @override
   void dispose() {
@@ -190,6 +198,8 @@ class HdPostFlowController extends ChangeNotifier {
     _preparer.cancel();
     prefetch?.cancel(); // no-op once handed off
     _abortUpload?.complete();
+    // The user left the flow: nothing to resume.
+    unawaited(_pending.clear());
     resolve(false);
     super.dispose();
   }
@@ -216,7 +226,11 @@ class HdPostFlowController extends ChangeNotifier {
     resolve(false);
   }
 
+  /// "video" / "photo" / "clips" for notification text.
+  String get _noun => multi ? 'clips' : (current.isVideo ? 'video' : 'photo');
+
   void onAppResumed() {
+    unawaited(PostNotificationService.instance.clear());
     if (_waitingForResume) {
       _waitingForResume = false;
       if (_pendingDevInbound != null) {
@@ -239,7 +253,9 @@ class HdPostFlowController extends ChangeNotifier {
         _objectKey = null;
       }
       unawaited(_backend.refreshQuota().then((_) {}, onError: (_) {}));
+      unawaited(_pending.clear());
       _set(() => _phase = HdPostPhase.ready);
+      unawaited(PostNotificationService.instance.ready(inChat: _deliveryConfirmed, noun: _noun));
       unawaited(_watchDelivery());
     } on _Stop {
       // Ended by the user or a terminal state; terminal phases already show
@@ -260,6 +276,8 @@ class HdPostFlowController extends ChangeNotifier {
     _adRequiredRetries = 0;
     if (_index == 0 && prefetch != null && _prepared == null) await _adoptPrefetch();
     _prepared ??= await _prepare();
+    unawaited(_pending.prepared(_prepared!));
+    if (_objectKey != null) unawaited(_pending.uploaded(_objectKey!));
     await _ensureConnected();
     await _ensureQuota();
 
@@ -268,6 +286,7 @@ class HdPostFlowController extends ChangeNotifier {
         if (_objectKey == null) await _upload();
         final job = await _send();
         _sent.add(job);
+        unawaited(_pending.sent(_index));
         await _track(job);
         return;
       } on ApiException catch (e) {
@@ -443,6 +462,7 @@ class HdPostFlowController extends ChangeNotifier {
       throw const _Stop();
     }
     _objectKey = ticket.objectKey;
+    unawaited(_pending.uploaded(ticket.objectKey));
   }
 
   Future<SendJob> _send() async {
@@ -528,6 +548,8 @@ class HdPostFlowController extends ChangeNotifier {
         final job = await _backend.api.sendStatus(id);
         if (job.inChat) {
           _set(() => _deliveryConfirmed = true);
+          // Upgrades an "on its way" notification if the user is still away.
+          unawaited(PostNotificationService.instance.ready(inChat: true, noun: _noun));
           return;
         }
         if (job.status == SendStatus.failed) return;
@@ -568,6 +590,7 @@ class HdPostFlowController extends ChangeNotifier {
 
   /// Shows the failed state; resolves true for "Try again".
   Future<bool> _fail(String message) async {
+    unawaited(PostNotificationService.instance.failed(message));
     _set(() {
       _phase = HdPostPhase.failed;
       _failMessage = message;

@@ -507,3 +507,37 @@ class PreparingView extends StatelessWidget {
     );
   }
 }
+
+/// Large-title header used in place of a Material app bar: the square back
+/// button with the page title under it in the display face.
+class HdTitleBar extends StatelessWidget implements PreferredSizeWidget {
+  const HdTitleBar({super.key, required this.title});
+
+  final String title;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(124);
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.screenPadding, AppSpacing.sm, AppSpacing.screenPadding, AppSpacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const BackLink(),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.displaySmall?.copyWith(fontSize: 30, height: 1.05),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

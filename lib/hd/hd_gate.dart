@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -153,9 +154,7 @@ class HdGate {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(kOnlyPhotosAndVideos)));
       return;
     }
-    final backend = HdBackend.instance;
-    // Offline at launch doesn't mean offline now — try once more first.
-    if (backend.status == BackendStatus.offline) await backend.start();
+    await settleBackend();
     if (!context.mounted) return;
     final unavailable = unavailableReason();
     if (unavailable != null) {
@@ -191,8 +190,35 @@ class HdGate {
     );
   }
 
+  /// iPhone has no on-device encoder yet (the probe/encode channels are
+  /// Android-only), so HD posting is switched off there.
+  static bool get supportedOnThisDevice => !Platform.isIOS;
+
+  static const iosUnavailableMessage = 'HD posting is coming to iPhone soon.';
+
+  /// Waits for the backend before a check: retries once if the app started
+  /// offline, and waits out a start still in progress (e.g. the app was
+  /// just launched by a share) instead of failing with "Still connecting".
+  static Future<void> settleBackend({Duration timeout = const Duration(seconds: 20)}) async {
+    final backend = HdBackend.instance;
+    if (backend.status == BackendStatus.offline) await backend.start();
+    if (backend.status != BackendStatus.starting) return;
+    final settled = Completer<void>();
+    void check() {
+      if (backend.status != BackendStatus.starting && !settled.isCompleted) settled.complete();
+    }
+
+    backend.addListener(check);
+    try {
+      await settled.future.timeout(timeout, onTimeout: () {});
+    } finally {
+      backend.removeListener(check);
+    }
+  }
+
   /// Why HD posting can't start right now, or null when it can.
   static String? unavailableReason() {
+    if (!supportedOnThisDevice) return iosUnavailableMessage;
     final backend = HdBackend.instance;
     final config = backend.config;
     if (backend.status == BackendStatus.starting) return 'Still connecting to HD Status. Try again in a moment.';

@@ -7,6 +7,7 @@ import '../models/segment_plan.dart';
 import '../services/entitlement_service.dart';
 import '../services/quota_ledger.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hd_widgets.dart';
 import '../widgets/primary_button.dart';
 import 'daily_limit_sheet.dart';
 import 'manual_split_screen.dart';
@@ -102,7 +103,7 @@ class _LongVideoScreenState extends State<LongVideoScreen> {
     final locked = segments.length - free;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Long video')),
+      appBar: const HdTitleBar(title: 'Long video'),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.screenPadding),

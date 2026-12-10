@@ -7,8 +7,10 @@ import com.example.hd_status.media.FilmstripExtractor
 import com.example.hd_status.media.MediaProbe
 import com.example.hd_status.media.StorageInfo
 import com.example.hd_status.media.VideoEncoder
+import com.example.hd_status.share.IncomingShare
 import com.example.hd_status.share.ShareFileStaging
 import com.example.hd_status.share.WhatsAppStatusSharer
+import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -21,10 +23,16 @@ private const val VIDEO_ENCODER_EVENTS = "com.example.hd_status/video_encoder_ev
 private const val STORAGE_CHANNEL = "com.example.hd_status/storage"
 private const val CLOUD_MEDIA_CHANNEL = "com.example.hd_status/cloud_media"
 private const val INSTALL_CHANNEL = "com.example.hd_status/install"
+private const val INCOMING_SHARE_CHANNEL = "com.example.hd_status/incoming_share"
 
 //@OptIn(UnstableApi::class)
 class MainActivity : FlutterActivity() {
     private var encoderEventSink: EventChannel.EventSink? = null
+    private var incomingChannel: MethodChannel? = null
+
+    /** A share that arrived before Dart asked for it (cold start). */
+    private var pendingShare: Intent? = null
+    private val shareExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     @androidx.annotation.OptIn(UnstableApi::class)
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -40,6 +48,23 @@ class MainActivity : FlutterActivity() {
         val videoEncoder = VideoEncoder(applicationContext)
 
         val backgroundExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+        if (IncomingShare.isShare(intent)) pendingShare = intent
+        incomingChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, INCOMING_SHARE_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    // Dart asks once it's ready; answers with the files of a
+                    // share that launched the app, or an empty list.
+                    "takePending" -> {
+                        val share = pendingShare
+                        pendingShare = null
+                        if (share == null) result.success(emptyList<Map<String, String>>())
+                        else copyShare(share) { files -> result.success(files) }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MEDIA_PROBE_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -239,6 +264,22 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    /** A share while the app is already running: push it to Dart. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!IncomingShare.isShare(intent)) return
+        setIntent(intent)
+        copyShare(intent) { files -> if (files.isNotEmpty()) incomingChannel?.invokeMethod("shared", files) }
+    }
+
+    private fun copyShare(share: Intent, done: (List<Map<String, String>>) -> Unit) {
+        val uris = IncomingShare.uris(this, share)
+        shareExecutor.execute {
+            val files = IncomingShare.copyAll(applicationContext, uris)
+            runOnUiThread { done(files) }
         }
     }
 }

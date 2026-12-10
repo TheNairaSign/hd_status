@@ -21,6 +21,14 @@ enum PrefetchState { idle, preparing, uploading, ready, failed }
 class HdPrefetch extends ChangeNotifier {
   HdPrefetch(this.source, {HdBackend? backend}) : _backend = backend ?? HdBackend.instance;
 
+  /// Work saved from a post the app stopped in the middle of: already
+  /// prepared (and maybe uploaded), so the flow adopts it as finished.
+  HdPrefetch.restored(this.source, PreparedMedia this.prepared, {this.objectKey, HdBackend? backend})
+      : _backend = backend ?? HdBackend.instance {
+    _state = PrefetchState.ready;
+    _done.complete();
+  }
+
   final HdPostSource source;
   final HdBackend _backend;
 

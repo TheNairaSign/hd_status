@@ -12,7 +12,12 @@ import '../engine/constants.dart';
 import '../engine/segment_planner.dart';
 import '../hd/hd_gate.dart';
 import '../hd/hd_media.dart';
+import '../hd/hd_prefetch.dart';
+import '../hd/pending_post.dart';
+import '../models/media_info.dart';
+import '../hd/media_types.dart';
 import '../services/backend.dart';
+import '../services/incoming_share_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hd_widgets.dart';
 import '../widgets/home/home_widgets.dart';
@@ -60,6 +65,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _selecting = false;
   final List<AssetEntity> _selected = [];
   bool _opening = false;
+  StreamSubscription<List<SharedFile>>? _shareSub;
+
+  /// A post the app stopped in the middle of, offered on Home.
+  PendingPost? _pending;
   String? _dismissedAnnouncement;
 
   @override
@@ -72,11 +81,83 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (mounted) setState(() => _dismissedAnnouncement = p.getString(_dismissedKey));
     });
     _initGallery();
+    _shareSub = IncomingShareService.instance.shares.listen(_openShared);
+    IncomingShareService.instance.takePending().then(_openShared);
+    _loadPending();
+  }
+
+  Future<void> _loadPending() async {
+    final pending = await PendingPostStore.instance.load();
+    if (mounted) setState(() => _pending = pending);
+  }
+
+  /// Rebuilds the unsent items and reopens the post flow. The next item's
+  /// prepared file (and upload) are reused when they still exist; items
+  /// already sent aren't part of it.
+  Future<void> _resumePending() async {
+    if (_pending == null || _opening) return;
+    // Re-read: a post started since Home loaded may have replaced or
+    // finished the saved one.
+    final pending = await PendingPostStore.instance.load();
+    if (!mounted) return;
+    if (pending == null) {
+      setState(() => _pending = null);
+      return;
+    }
+    final unavailable = HdGate.unavailableReason();
+    if (unavailable != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(unavailable)));
+      return;
+    }
+    setState(() => _opening = true);
+    final sources = <HdPostSource>[];
+    final probed = <String, MediaInfo>{};
+    for (final item in pending.remaining) {
+      try {
+        final info = probed[item.path] ??= await probeForHd(item.path, item.name);
+        sources.add(HdPostSource(
+          info: info,
+          start: item.start,
+          end: item.end,
+          clipNumber: item.clipNumber,
+          caption: item.caption,
+        ));
+      } catch (_) {
+        // The file is gone or unreadable: skip it.
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _opening = false;
+      _pending = null;
+    });
+    if (sources.isEmpty) {
+      await PendingPostStore.instance.clear();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("We couldn't find those files on your phone any more.")),
+      );
+      return;
+    }
+    final prepared = pending.prepared;
+    final firstIsSaved = sources.first.info.filePath == pending.remaining.first.path;
+    final restored = prepared != null && firstIsSaved
+        ? HdPrefetch.restored(sources.first, prepared, objectKey: pending.objectKey)
+        : null;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => HdPostFlowScreen(sources: sources, prefetch: restored)),
+    );
+  }
+
+  Future<void> _discardPending() async {
+    setState(() => _pending = null);
+    await PendingPostStore.instance.clear();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _shareSub?.cancel();
     _backend.removeListener(_onBackend);
     _scroll.dispose();
     super.dispose();
@@ -296,26 +377,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return;
     }
     setState(() => _opening = true);
-    final sources = <HdPostSource>[];
+    final files = <(String, String)>[];
     try {
       for (final asset in _selected) {
         final file = await asset.originFile;
-        if (file == null) continue;
-        final info = await probeForHd(file.path, asset.title ?? file.uri.pathSegments.last);
-        if (info.exceedsMaxSourceDuration) continue;
-        if (info.needsSplitting) {
-          for (final s in SegmentPlanner().plan(info.duration!)) {
-            sources.add(HdPostSource(info: info, start: s.start, end: s.end, clipNumber: s.index + 1));
-          }
-        } else {
-          sources.add(HdPostSource(info: info));
-        }
+        if (file != null) files.add((file.path, asset.title ?? file.uri.pathSegments.last));
       }
     } catch (_) {
-      // A single unreadable item shouldn't sink the whole run.
-    } finally {
-      if (mounted) setState(() => _opening = false);
+      // Keep whatever resolved.
     }
+    final sources = await _sourcesFor(files);
+    if (mounted) setState(() => _opening = false);
     if (!mounted) return;
     if (sources.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("We couldn't read the selected items.")));
@@ -325,6 +397,57 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _selecting = false;
       _selected.clear();
     });
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => HdPostFlowScreen(sources: sources)));
+  }
+
+  /// Probes each (path, name) into HD post sources, splitting long videos
+  /// into Status-length clips. Unreadable or over-long items are skipped.
+  Future<List<HdPostSource>> _sourcesFor(List<(String, String)> files) async {
+    final sources = <HdPostSource>[];
+    for (final (path, name) in files) {
+      try {
+        if (!isPhotoOrVideo(path) && !isPhotoOrVideo(name)) continue;
+        final info = await probeForHd(path, name);
+        if (info.exceedsMaxSourceDuration) continue;
+        if (info.needsSplitting) {
+          for (final s in SegmentPlanner().plan(info.duration!)) {
+            sources.add(HdPostSource(info: info, start: s.start, end: s.end, clipNumber: s.index + 1));
+          }
+        } else {
+          sources.add(HdPostSource(info: info));
+        }
+      } catch (_) {
+        // A single unreadable item shouldn't sink the whole run.
+      }
+    }
+    return sources;
+  }
+
+  /// Photos and videos shared into the app: one opens like a gallery tap,
+  /// several go straight into the post flow as a run.
+  Future<void> _openShared(List<SharedFile> files) async {
+    if (files.isEmpty || !mounted) return;
+    // A share can launch the app: wait for the server instead of failing
+    // with "Still connecting".
+    await HdGate.settleBackend();
+    if (!mounted) return;
+    if (files.length == 1) {
+      await HdGate.openMedia(context, path: files.single.path, name: files.single.name);
+      return;
+    }
+    final unavailable = HdGate.unavailableReason();
+    if (unavailable != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(unavailable)));
+      return;
+    }
+    setState(() => _opening = true);
+    final sources = await _sourcesFor([for (final f in files) (f.path, f.name)]);
+    if (!mounted) return;
+    setState(() => _opening = false);
+    if (sources.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("We couldn't read the shared items.")));
+      return;
+    }
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => HdPostFlowScreen(sources: sources)));
   }
 
@@ -390,6 +513,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         (await SharedPreferences.getInstance()).setString(_dismissedKey, announcement);
                       },
                     ),
+                    if (!HdGate.supportedOnThisDevice) ...[
+                      const SizedBox(height: AppSpacing.lg),
+                      const HomeBanner(text: HdGate.iosUnavailableMessage),
+                    ],
+                    if (_pending != null) ...[
+                      const SizedBox(height: AppSpacing.lg),
+                      ResumePostCard(
+                        itemsLeft: _pending!.remaining.length,
+                        busy: _opening,
+                        onFinish: _resumePending,
+                        onDiscard: _discardPending,
+                      ),
+                    ],
                     const SizedBox(height: AppSpacing.xxl),
                     HomeHero(
                       linked: _backend.linked,

@@ -7,3 +7,4 @@ export 'home_selection_bar.dart';
 export 'home_sheets.dart';
 export 'media_tile.dart';
 export 'home_hero.dart';
+export 'resume_post_card.dart';

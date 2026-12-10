@@ -27,9 +27,8 @@ class PaywallScreen extends StatefulWidget {
 
   /// Pops `true` when the user is Pro on exit.
   static Future<bool?> show(BuildContext context, {String heading = 'More HD posts with Pro'}) {
-    return Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => PaywallScreen(heading: heading), fullscreenDialog: true),
-    );
+    return Navigator.of(context)
+        .push<bool>(MaterialPageRoute(builder: (_) => PaywallScreen(heading: heading), fullscreenDialog: true));
   }
 
   @override
@@ -89,14 +88,16 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
   Future<void> _loadIosTrialEligibility(List<Package> packages) async {
     try {
-      final result = await Purchases.checkTrialOrIntroductoryPriceEligibility(
-        [for (final p in packages) p.storeProduct.identifier],
-      );
+      final result = await Purchases.checkTrialOrIntroductoryPriceEligibility([
+        for (final p in packages) p.storeProduct.identifier,
+      ]);
       if (!mounted) return;
-      setState(() => _iosTrialEligible = {
-            for (final e in result.entries)
-              e.key: e.value.status == IntroEligibilityStatus.introEligibilityStatusEligible,
-          });
+      setState(
+        () => _iosTrialEligible = {
+          for (final e in result.entries)
+            e.key: e.value.status == IntroEligibilityStatus.introEligibilityStatusEligible,
+        },
+      );
     } on PlatformException {
       // Unknown eligibility → don't advertise a trial.
     }
@@ -132,37 +133,37 @@ class _PaywallScreenState extends State<PaywallScreen> {
   }
 
   int _order(Package p) => switch (p.packageType) {
-        PackageType.weekly => 0,
-        PackageType.monthly => 1,
-        PackageType.twoMonth => 2,
-        PackageType.threeMonth => 3,
-        PackageType.sixMonth => 4,
-        PackageType.annual => 5,
-        PackageType.lifetime => 6,
-        _ => 7,
-      };
+    PackageType.weekly => 0,
+    PackageType.monthly => 1,
+    PackageType.twoMonth => 2,
+    PackageType.threeMonth => 3,
+    PackageType.sixMonth => 4,
+    PackageType.annual => 5,
+    PackageType.lifetime => 6,
+    _ => 7,
+  };
 
   String _planName(Package p) => switch (p.packageType) {
-        PackageType.weekly => 'Weekly',
-        PackageType.monthly => 'Monthly',
-        PackageType.twoMonth => '2 months',
-        PackageType.threeMonth => '3 months',
-        PackageType.sixMonth => '6 months',
-        PackageType.annual => 'Yearly',
-        PackageType.lifetime => 'Lifetime',
-        _ => p.storeProduct.title,
-      };
+    PackageType.weekly => 'Weekly',
+    PackageType.monthly => 'Monthly',
+    PackageType.twoMonth => '2 months',
+    PackageType.threeMonth => '3 months',
+    PackageType.sixMonth => '6 months',
+    PackageType.annual => 'Yearly',
+    PackageType.lifetime => 'Lifetime',
+    _ => p.storeProduct.title,
+  };
 
   String _period(Package p) => switch (p.packageType) {
-        PackageType.weekly => '/week',
-        PackageType.monthly => '/month',
-        PackageType.twoMonth => '/2 months',
-        PackageType.threeMonth => '/3 months',
-        PackageType.sixMonth => '/6 months',
-        PackageType.annual => '/year',
-        PackageType.lifetime => ' once',
-        _ => '',
-      };
+    PackageType.weekly => '/week',
+    PackageType.monthly => '/month',
+    PackageType.twoMonth => '/2 months',
+    PackageType.threeMonth => '/3 months',
+    PackageType.sixMonth => '/6 months',
+    PackageType.annual => '/year',
+    PackageType.lifetime => ' once',
+    _ => '',
+  };
 
   Future<void> _connect() async {
     final ok = await ConnectScreen.show(context);
@@ -191,12 +192,18 @@ class _PaywallScreenState extends State<PaywallScreen> {
       case PurchaseOutcome.cancelled:
         break;
       case PurchaseOutcome.identityFailed:
-        setState(() => _notice = "We couldn't confirm your account with $_store, so the purchase wasn't started. "
-            'Check your connection and try again.');
+        setState(
+          () => _notice =
+              "We couldn't confirm your account with $_store, so the purchase wasn't started. "
+              'Check your connection and try again.',
+        );
       case PurchaseOutcome.failed:
       case PurchaseOutcome.unavailable:
-        setState(() => _notice = "The purchase didn't complete. If $_store shows a charge, tap Restore purchases "
-            'to apply it to your account.');
+        setState(
+          () => _notice =
+              "The purchase didn't complete. If $_store shows a charge, tap Restore purchases "
+              'to apply it to your account.',
+        );
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -213,7 +220,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
     } else {
       setState(() {
         _state = _State.ready;
-        _notice = 'Payment received. Pro can take a minute to switch on. Pull to refresh on Home, '
+        _notice =
+            'Payment received. Pro can take a minute to switch on. Pull to refresh on Home, '
             'or tap Restore purchases.';
       });
     }
@@ -257,20 +265,46 @@ class _PaywallScreenState extends State<PaywallScreen> {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(context).pop(_backend.isPro)),
-      ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.screenPadding),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.screenPadding,
+            AppSpacing.sm,
+            AppSpacing.screenPadding,
+            AppSpacing.sm,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(widget.heading, style: textTheme.headlineSmall?.copyWith(fontSize: 28)),
-              const SizedBox(height: AppSpacing.md),
-              const _Benefit('More HD posts every day'),
-              const _Benefit('No ads to unlock posts'),
-              const SizedBox(height: AppSpacing.xl),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(color: palette.ink, borderRadius: BorderRadius.circular(10)),
+                    child: Text(
+                      'PRO',
+                      style: textTheme.labelLarge?.copyWith(
+                        fontFamily: AppFonts.display,
+                        fontWeight: FontWeight.w800,
+                        color: palette.onInk,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  SquareIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(context).pop(_backend.isPro),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              DisplayHeadline(widget.heading),
+              const SizedBox(height: AppSpacing.lg),
+              const _Benefit(Icons.bolt_rounded, 'More HD posts every day'),
+              const _Benefit(Icons.block_rounded, 'No ads to unlock posts'),
+              const SizedBox(height: AppSpacing.lg),
               Expanded(child: _body(context)),
               if (_notice != null) ...[
                 Text(_notice!, style: TextStyle(fontSize: 13, color: palette.secondaryText)),
@@ -291,11 +325,14 @@ class _PaywallScreenState extends State<PaywallScreen> {
         return const Center(child: CircularProgressIndicator());
       case _State.confirming:
         return Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: AppSpacing.lg),
-            Text('Switching on Pro…', style: TextStyle(color: palette.secondaryText)),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: AppSpacing.lg),
+              Text('Switching on Pro…', style: TextStyle(color: palette.secondaryText)),
+            ],
+          ),
         );
       case _State.needsLink:
         return Text(
@@ -337,15 +374,15 @@ class _PaywallScreenState extends State<PaywallScreen> {
             Wrap(
               children: [
                 TextButton(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const ContentPageScreen(slug: 'privacy-policy')),
-                  ),
+                  onPressed: () =>
+                      Navigator.of(context)
+                          .push(MaterialPageRoute(builder: (_) => const ContentPageScreen(slug: 'privacy-policy'))),
                   child: const Text('Privacy policy'),
                 ),
                 TextButton(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const ContentPageScreen(slug: 'terms')),
-                  ),
+                  onPressed: () =>
+                      Navigator.of(context)
+                          .push(MaterialPageRoute(builder: (_) => const ContentPageScreen(slug: 'terms'))),
                   child: const Text('Terms of use'),
                 ),
               ],
@@ -382,20 +419,17 @@ class _PaywallScreenState extends State<PaywallScreen> {
             label: _busy
                 ? 'Processing…'
                 : selected == null
-                    ? 'Choose a plan'
-                    : _trialText(selected) != null
-                        ? 'Start free trial'
-                        : 'Continue · ${selected.storeProduct.priceString}${_period(selected)}',
+                ? 'Choose a plan'
+                : _trialText(selected) != null
+                ? 'Start free trial'
+                : 'Continue · ${selected.storeProduct.priceString}${_period(selected)}',
             onPressed: _busy || selected == null ? null : _purchase,
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               TextButton(onPressed: _busy ? null : _restore, child: const Text('Restore purchases')),
-              TextButton(
-                onPressed: () => HdGate.openExternal(_manageUrl),
-                child: const Text('Manage'),
-              ),
+              TextButton(onPressed: () => HdGate.openExternal(_manageUrl), child: const Text('Manage')),
             ],
           ),
         ];
@@ -404,31 +438,38 @@ class _PaywallScreenState extends State<PaywallScreen> {
 }
 
 class _Benefit extends StatelessWidget {
-  const _Benefit(this.text);
+  const _Benefit(this.icon, this.text);
 
+  final IconData icon;
   final String text;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(children: [
-        Icon(Icons.check_rounded, size: 18, color: Theme.of(context).colorScheme.primary),
-        const SizedBox(width: 8),
-        Text(text, style: const TextStyle(fontSize: 14)),
-      ]),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Row(
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
     );
   }
 }
 
 class _PlanTile extends StatelessWidget {
-  const _PlanTile({
-    required this.label,
-    required this.price,
-    required this.selected,
-    required this.onTap,
-    this.note,
-  });
+  const _PlanTile({required this.label, required this.price, required this.selected, required this.onTap, this.note});
 
   final String label;
   final String price;
@@ -441,32 +482,57 @@ class _PlanTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final primary = Theme.of(context).colorScheme.primary;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: selected ? primary : context.appPalette.border, width: selected ? 2 : 1),
-          color: selected ? primary.withValues(alpha: 0.06) : null,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                  if (note != null) ...[
-                    const SizedBox(height: 2),
-                    Text(note!, style: TextStyle(fontSize: 12, color: primary)),
-                  ],
-                ],
+    final palette = context.appPalette;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Container(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: selected ? palette.ink : palette.border, width: selected ? 2 : 1),
+            color: Theme.of(context).colorScheme.surface,
+          ),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? palette.ink : Colors.transparent,
+                  border: Border.all(color: selected ? palette.ink : palette.border, width: 2),
+                ),
+                child: selected ? Icon(Icons.check_rounded, size: 14, color: palette.onInk) : null,
               ),
-            ),
-            Text(price, style: monoStyle(context, color: Theme.of(context).colorScheme.onSurface, weight: FontWeight.w600)),
-          ],
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    if (note != null) ...[
+                      const SizedBox(height: 2),
+                      Text(note!, style: TextStyle(fontSize: 12, color: primary)),
+                    ],
+                  ],
+                ),
+              ),
+              Text(
+                price,
+                style: monoStyle(
+                  context,
+                  size: 14,
+                  color: Theme.of(context).colorScheme.onSurface,
+                  weight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

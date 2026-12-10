@@ -28,6 +28,87 @@ Add a new section at the top of the history, using this template:
 
 ---
 
+## 2026-12-10 03:24 +0100 · HD hidden on iPhone; sharing into the app made reliable
+**Commit:** uncommitted
+
+**What changed**
+- iPhone: HD posting is switched off until the iOS encoder is written. Home shows "HD posting is coming to iPhone soon." Picking, sharing in, or resuming a post shows the same message instead of failing partway.
+- Sharing from the Gallery or another app now opens the HD Status that's already running, instead of starting a second copy inside the other app.
+- A share that launches the app waits for it to connect, instead of saying "Still connecting" and dropping the file.
+- A share that arrives while Welcome is showing is kept and opened once Home appears.
+- A mix of photos and videos shared together (which Android labels `*/*`) is accepted. Anything that isn't a photo or video is left out.
+
+**How it works**
+- `HdGate.supportedOnThisDevice` is false on iOS, and `unavailableReason()` returns `iosUnavailableMessage` first, so every entry point (gallery pick, Browse files, multi-select, share, resume) is blocked.
+- New `share/ShareReceiverActivity.kt` now carries the SEND / SEND_MULTIPLE intent filters. It's translucent, `noHistory` and excluded from recents. It forwards the intent to `MainActivity` with `NEW_TASK | CLEAR_TOP | SINGLE_TOP` and a ClipData of every URI plus `FLAG_GRANT_READ_URI_PERMISSION`, then finishes. `MainActivity` handles it in `onCreate` (cold start) or `onNewIntent` (warm), as before.
+- `HdGate.settleBackend()` waits up to 20 seconds while the backend is still starting, or retries once if it started offline. It is used by `openMedia` and `_openShared`.
+- `IncomingShareService` queues `shared` calls when nothing is listening yet. `takePending()` returns the launch share plus the queued ones, de-duplicated by path.
+- `share_plus` wasn't added: it only shares *out* of an app. Receiving shares is this native intent handling.
+- Tested in `test/incoming_share_test.dart`. The release APK builds. Not yet tested on a device (cold and warm share, mixed selection) or on an iPhone.
+
+**Files:** `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/kotlin/com/example/hd_status/share/ShareReceiverActivity.kt`, `lib/hd/hd_gate.dart`, `lib/services/incoming_share_service.dart`, `lib/screens/home_screen.dart`, `test/incoming_share_test.dart`
+
+## 2026-12-10 03:24 +0100 · Restyled Settings, Paywall, FAQ, pages and forms; accessibility fixes
+**Commit:** uncommitted
+
+**What changed**
+- Settings: large "Settings" title. The WhatsApp card shows the 24-hour window ring next to the number, with outlined Reconnect / Change number / Unlink buttons. The Plan card shows Pro/Free in the display font with a bar of today's remaining posts. The rows (codes, activity, help, legal, account) are grouped into rounded cards with icon tiles.
+- Paywall: a PRO tag and a square close button replace the app bar. The headline uses the display font, benefits have round icons, and each plan tile has a radio-style check with an ink border when selected.
+- FAQ, content pages, Recent HD posts, forms, Long video, Choose a clip, Result and Selected media now use a large-title header (square back button with the title under it) instead of the Material app bar. FAQ questions are separate cards; history rows are cards with a media-coloured icon.
+- Accessibility: the form's star rating now reads "N of 5" and announces when selected. The share/save/edit buttons on Clips ready now have the 48 dp minimum touch target (they were 32 dp).
+
+**How it works**
+- New `HdTitleBar` (a `PreferredSizeWidget`) in `hd_widgets.dart` is used as `appBar:` on those screens.
+- `_Group`/`_Tile` in `settings_screen.dart` replace the `ListTile` rows. `WindowRing` comes from `home_hero.dart`.
+- Plan tiles are wrapped in `Semantics(selected:, button:)`.
+- Not yet tested on a device. Large-text layouts were checked only by reading the code.
+
+**Files:** `lib/screens/settings_screen.dart`, `lib/screens/paywall_screen.dart`, `lib/screens/content_screens.dart`, `lib/screens/form_screen.dart`, `lib/screens/clips_ready_screen.dart`, `lib/screens/long_video_screen.dart`, `lib/screens/manual_split_screen.dart`, `lib/screens/result_screen.dart`, `lib/screens/selected_media_screen.dart`, `lib/widgets/hd_widgets.dart`
+
+## 2026-12-10 03:24 +0100 · Finish a post after the app was closed
+**Commit:** uncommitted
+
+**What changed**
+- If the app is closed or killed in the middle of a post, Home shows a "Finish your HD post?" card next time, with Finish sending and Discard. Finishing reopens the post flow with only the items that weren't sent. It reuses the prepared file and the upload when they still exist, so it doesn't re-encode or re-upload.
+
+**How it works**
+- `PendingPostStore` (`lib/hd/pending_post.dart`) keeps the post in `SharedPreferences` under `pending_post`: each item's path, name, clip range, clip number and caption, the index of the next unsent item, and that item's prepared file and object key.
+- `HdPostFlowController` saves it on `start()`, after preparing, after uploading, and after each send (which advances the index and drops the prepared file, so a sent item is never sent again). It clears it when the run ends and when the flow is closed (`dispose`). Only a kill leaves it behind.
+- On Home, `load()` offers it only if something is left to send, it was saved less than 12 hours ago, and at least one file still exists. Finish re-probes the files and passes the saved work in as `HdPrefetch.restored(...)`, so the flow adopts it like Post confirm's background work.
+- Tested by `test/pending_post_test.dart`. Not yet tested on a device by killing the app mid-post.
+
+**Files:** `lib/hd/pending_post.dart`, `lib/hd/hd_post_flow_controller.dart`, `lib/hd/hd_prefetch.dart`, `lib/screens/home_screen.dart`, `lib/widgets/home/resume_post_card.dart`, `test/pending_post_test.dart`
+
+## 2026-12-10 03:24 +0100 · Notification when a post lands in your chat
+**Commit:** uncommitted
+
+**What changed**
+- If you leave the app while a post is sending, you get a notification when it's done: "Your HD video is in your chat" once WhatsApp confirms delivery, or "…is on the way" before that. If the post fails, the notification says it didn't go through and why. Nothing is shown while the app is open, and the notification is removed when you come back.
+
+**How it works**
+- `PostNotificationService` (`lib/services/post_notification_service.dart`) uses `flutter_local_notifications` on a new `post_status` channel with a fixed id (4202), so a later delivery confirmation replaces "on the way".
+- It checks `WidgetsBinding.instance.lifecycleState` and only notifies when the app isn't resumed.
+- Hooked into `HdPostFlowController`: the Ready transition, `_watchDelivery` (when the job is in the chat), `_fail`, and `onAppResumed` (clear).
+- It relies on the notification permission already asked for after connecting. Not yet tested on a device.
+
+**Files:** `lib/services/post_notification_service.dart`, `lib/hd/hd_post_flow_controller.dart`, `test/post_notification_test.dart`
+
+## 2026-12-10 03:24 +0100 · Share to HD Status from other apps
+**Commit:** uncommitted
+
+**What changed**
+- HD Status now appears in Android's share sheet for photos and videos. Sharing one file opens it like picking it on Home; sharing several opens the post flow with all of them. A post already in progress isn't interrupted.
+
+**How it works**
+- `AndroidManifest.xml` has `ACTION_SEND` / `ACTION_SEND_MULTIPLE` intent filters for `image/*` and `video/*`.
+- `share/IncomingShare.kt` copies the shared content URIs into `cacheDir/incoming/` on a background thread (content URIs can lose permission once the activity changes).
+- `MainActivity` hands them to Dart over `com.example.hd_status/incoming_share`: `takePending` for a cold start, and a `shared` call from `onNewIntent` while the app is running.
+- `IncomingShareService` (`lib/services/incoming_share_service.dart`) exposes these as a stream. Home opens them (`_openShared`).
+- `TempStorageService` cleans `incoming/` along with `share/`.
+- Parsing is tested by `test/incoming_share_test.dart`. The release build compiles. Not yet tested on a device.
+
+**Files:** `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/kotlin/com/example/hd_status/MainActivity.kt`, `android/app/src/main/kotlin/com/example/hd_status/share/IncomingShare.kt`, `lib/services/incoming_share_service.dart`, `lib/services/temp_storage_service.dart`, `lib/screens/home_screen.dart`, `test/incoming_share_test.dart`
+
 ## 2026-12-10 03:05 +0100 · Preparing progress no longer restarts
 **Commit:** `a7aa41f` (branch `redesign`)
 

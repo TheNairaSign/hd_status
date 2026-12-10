@@ -27,7 +27,7 @@ class _FaqScreenState extends State<FaqScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('FAQ')),
+      appBar: const HdTitleBar(title: 'FAQ'),
       body: FutureBuilder<List<FaqItem>>(
         future: _items,
         builder: (context, snap) {
@@ -53,13 +53,24 @@ class _FaqScreenState extends State<FaqScreen> {
                   child: Eyebrow(entry.key),
                 ),
                 for (final item in entry.value)
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    childrenPadding: const EdgeInsets.only(bottom: AppSpacing.md),
-                    title: Text(item.question, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    children: [
-                      MarkdownBody(data: item.answer, onTapLink: _openLink),
-                    ],
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: HdCard(
+                      padding: EdgeInsets.zero,
+                      child: Theme(
+                        // No divider lines when a question opens.
+                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                          childrenPadding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
+                          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                          title: Text(item.question, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                          children: [
+                            MarkdownBody(data: item.answer, onTapLink: _openLink),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
               ],
             ],
@@ -90,7 +101,7 @@ class _ContentPageScreenState extends State<ContentPageScreen> {
       builder: (context, snap) {
         final page = snap.data;
         return Scaffold(
-          appBar: AppBar(title: Text(page?.title ?? '')),
+          appBar: HdTitleBar(title: page?.title ?? ''),
           body: snap.hasError
               ? _ErrorRetry(
                   message: "Couldn't load this page.",
@@ -241,7 +252,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Recent HD posts')),
+      appBar: const HdTitleBar(title: 'Recent HD posts'),
       body: FutureBuilder<List<SendJob>>(
         future: _jobs,
         builder: (context, snap) {
@@ -259,14 +270,23 @@ class _HistoryScreenState extends State<HistoryScreen> {
           return ListView.separated(
             padding: const EdgeInsets.all(AppSpacing.screenPadding),
             itemCount: jobs.length,
-            separatorBuilder: (_, _) => Divider(color: context.appPalette.border, height: 1),
+            separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
             itemBuilder: (context, i) {
               final j = jobs[i];
               final at = j.createdAt;
               return ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(j.kind == 'video' ? Icons.movie_outlined : Icons.image_outlined),
-                title: Text(_status(j)),
+                tileColor: Theme.of(context).colorScheme.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  side: BorderSide(color: context.appPalette.border),
+                ),
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: context.appPalette.media, borderRadius: BorderRadius.circular(12)),
+                  child: Icon(j.kind == 'video' ? Icons.movie_outlined : Icons.image_outlined, size: 20),
+                ),
+                title: Text(_status(j), style: const TextStyle(fontWeight: FontWeight.w800)),
                 subtitle: at == null
                     ? null
                     : Text(

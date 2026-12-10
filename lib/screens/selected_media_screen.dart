@@ -11,6 +11,7 @@ import '../models/share_output.dart';
 import '../services/entitlement_service.dart';
 import '../services/quota_ledger.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hd_widgets.dart';
 import '../widgets/primary_button.dart';
 import 'daily_limit_sheet.dart';
 import 'long_video_screen.dart';
@@ -189,7 +190,7 @@ class _SelectedMediaScreenState extends State<SelectedMediaScreen> {
 
     if (_needsProForSize) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Selected media')),
+        appBar: const HdTitleBar(title: 'Selected media'),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.screenPadding),
@@ -222,7 +223,7 @@ class _SelectedMediaScreenState extends State<SelectedMediaScreen> {
 
     if (_errorMessage != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Selected media')),
+        appBar: const HdTitleBar(title: 'Selected media'),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.screenPadding),
@@ -246,7 +247,7 @@ class _SelectedMediaScreenState extends State<SelectedMediaScreen> {
 
     if (info == null || plan == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Selected media')),
+        appBar: const HdTitleBar(title: 'Selected media'),
         body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -270,7 +271,7 @@ class _SelectedMediaScreenState extends State<SelectedMediaScreen> {
     final ready = plan.action == EncodingAction.passthrough;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Selected media')),
+      appBar: const HdTitleBar(title: 'Selected media'),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.screenPadding),
