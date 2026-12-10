@@ -29,7 +29,7 @@ Add a new section at the top of the history, using this template:
 ---
 
 ## 2026-12-10 03:24 +0100 · HD hidden on iPhone; sharing into the app made reliable
-**Commit:** uncommitted
+**Commit:** `05d0b06`
 
 **What changed**
 - iPhone: HD posting is switched off until the iOS encoder is written. Home shows "HD posting is coming to iPhone soon." Picking, sharing in, or resuming a post shows the same message instead of failing partway.
@@ -49,7 +49,7 @@ Add a new section at the top of the history, using this template:
 **Files:** `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/kotlin/com/example/hd_status/share/ShareReceiverActivity.kt`, `lib/hd/hd_gate.dart`, `lib/services/incoming_share_service.dart`, `lib/screens/home_screen.dart`, `test/incoming_share_test.dart`
 
 ## 2026-12-10 03:24 +0100 · Restyled Settings, Paywall, FAQ, pages and forms; accessibility fixes
-**Commit:** uncommitted
+**Commit:** `05d0b06`
 
 **What changed**
 - Settings: large "Settings" title. The WhatsApp card shows the 24-hour window ring next to the number, with outlined Reconnect / Change number / Unlink buttons. The Plan card shows Pro/Free in the display font with a bar of today's remaining posts. The rows (codes, activity, help, legal, account) are grouped into rounded cards with icon tiles.
@@ -66,7 +66,7 @@ Add a new section at the top of the history, using this template:
 **Files:** `lib/screens/settings_screen.dart`, `lib/screens/paywall_screen.dart`, `lib/screens/content_screens.dart`, `lib/screens/form_screen.dart`, `lib/screens/clips_ready_screen.dart`, `lib/screens/long_video_screen.dart`, `lib/screens/manual_split_screen.dart`, `lib/screens/result_screen.dart`, `lib/screens/selected_media_screen.dart`, `lib/widgets/hd_widgets.dart`
 
 ## 2026-12-10 03:24 +0100 · Finish a post after the app was closed
-**Commit:** uncommitted
+**Commit:** `05d0b06`
 
 **What changed**
 - If the app is closed or killed in the middle of a post, Home shows a "Finish your HD post?" card next time, with Finish sending and Discard. Finishing reopens the post flow with only the items that weren't sent. It reuses the prepared file and the upload when they still exist, so it doesn't re-encode or re-upload.
@@ -80,7 +80,7 @@ Add a new section at the top of the history, using this template:
 **Files:** `lib/hd/pending_post.dart`, `lib/hd/hd_post_flow_controller.dart`, `lib/hd/hd_prefetch.dart`, `lib/screens/home_screen.dart`, `lib/widgets/home/resume_post_card.dart`, `test/pending_post_test.dart`
 
 ## 2026-12-10 03:24 +0100 · Notification when a post lands in your chat
-**Commit:** uncommitted
+**Commit:** `05d0b06`
 
 **What changed**
 - If you leave the app while a post is sending, you get a notification when it's done: "Your HD video is in your chat" once WhatsApp confirms delivery, or "…is on the way" before that. If the post fails, the notification says it didn't go through and why. Nothing is shown while the app is open, and the notification is removed when you come back.
@@ -94,7 +94,7 @@ Add a new section at the top of the history, using this template:
 **Files:** `lib/services/post_notification_service.dart`, `lib/hd/hd_post_flow_controller.dart`, `test/post_notification_test.dart`
 
 ## 2026-12-10 03:24 +0100 · Share to HD Status from other apps
-**Commit:** uncommitted
+**Commit:** `05d0b06`
 
 **What changed**
 - HD Status now appears in Android's share sheet for photos and videos. Sharing one file opens it like picking it on Home; sharing several opens the post flow with all of them. A post already in progress isn't interrupted.
