@@ -29,7 +29,7 @@ Add a new section at the top of the history, using this template:
 ---
 
 ## 2026-12-21 18:30 +0100 · Renamed to TrueRes: new logo, icons and start screen
-**Commit:** uncommitted
+**Commit:** `0d6f7e8`
 
 **What:** The app is now **TrueRes** (store title: "TrueRes: HD Status for
 WhatsApp"). The new logo is the name stacked in two lines, "True" in white
@@ -79,7 +79,7 @@ on the server.
   iOS simulator builds succeed.
 
 ## 2026-12-21 14:54 +0100 · Share to HD Status on iPhone
-**Commit:** uncommitted
+**Commit:** `0d6f7e8`
 
 **What changed**
 - HD Status now appears in the iPhone share sheet for photos and videos (up to 30 at once). Sharing opens the app: one file opens like picking it on Home; several open the post flow together, the same as on Android. Sharing anything else shows "Only photos and videos can be sent to HD Status."
@@ -101,7 +101,7 @@ on the server.
 **Files:** `ios/ShareExtension/*`, `ios/Runner/Media/IncomingSharePlugin.swift`, `ios/Runner/AppDelegate.swift`, `ios/Runner/Info.plist`, `ios/Runner/Runner.entitlements`, `ios/Runner.xcodeproj/project.pbxproj`, `lib/services/incoming_share_service.dart`
 
 ## 2026-12-21 14:54 +0100 · HD posting on iPhone (Swift port of the media code)
-**Commit:** uncommitted
+**Commit:** `0d6f7e8`
 
 **What changed**
 - HD posting is switched back on for iPhone. Photos and videos are prepared on the phone and sent the same way as on Android. Build with `--dart-define=HD_IOS=false` to switch it off again (Home then says it's coming to iPhone soon).
