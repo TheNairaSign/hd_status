@@ -28,6 +28,18 @@ Add a new section at the top of the history, using this template:
 
 ---
 
+## 2026-12-21 23:50 +0100 · Pixel step after the name on Home
+**Commit:** uncommitted
+
+**What:** Home's header name "TrueRes" now ends with the logo's pixel step:
+a small square on the baseline, in the theme's coral.
+
+**How:** `lib/widgets/home/home_header.dart` draws the name as `Text.rich`
+with a `WidgetSpan` (baseline-aligned) holding the square, sized like the
+logo's (19% of the font size, 8% gap). Screen readers still hear just
+"TrueRes" (`semanticsLabel`). Checked in a light/dark render; analyze clean,
+57 tests pass.
+
 ## 2026-12-21 18:30 +0100 · Renamed to TrueRes: new logo, icons and start screen
 **Commit:** `0d6f7e8`
 

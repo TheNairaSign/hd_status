@@ -26,8 +26,28 @@ class HomeHeader extends StatelessWidget {
 
     return Row(
       children: [
-        Text(
-          kAppName,
+        // The name with the logo's pixel step: a small coral square on the
+        // baseline after it.
+        Text.rich(
+          TextSpan(
+            text: kAppName,
+            children: [
+              WidgetSpan(
+                alignment: PlaceholderAlignment.baseline,
+                baseline: TextBaseline.alphabetic,
+                child: Container(
+                  width: 24 * 0.19,
+                  height: 24 * 0.19,
+                  margin: const EdgeInsets.only(left: 24 * 0.08),
+                  decoration: BoxDecoration(
+                    color: primary,
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          semanticsLabel: kAppName,
           style: TextStyle(
             fontFamily: AppFonts.display,
             fontWeight: FontWeight.w800,
