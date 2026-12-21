@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' show RequestAbortedException;
 
+import '../brand.dart';
 import '../api/api_client.dart';
 import '../api/api_models.dart';
 import '../services/backend.dart';
@@ -144,7 +145,7 @@ class HdPostFlowController extends ChangeNotifier {
 
   bool get reconnecting => _reconnecting;
   String get connectMessage => _reconnecting
-      ? (Uri.tryParse(_backend.reconnectLink ?? '')?.queryParameters['text'] ?? 'Hi HD Status, reconnect me')
+      ? (Uri.tryParse(_backend.reconnectLink ?? '')?.queryParameters['text'] ?? 'Hi $kChatName, reconnect me')
       : (_link?.prefilledText ?? '');
   bool get connectReady => _reconnecting || !_linkLoading;
 
@@ -617,7 +618,7 @@ class HdPostFlowController extends ChangeNotifier {
       final url = _backend.reconnectLink;
       return (
         url: url,
-        text: Uri.tryParse(url ?? '')?.queryParameters['text'] ?? 'Hi HD Status, reconnect me',
+        text: Uri.tryParse(url ?? '')?.queryParameters['text'] ?? 'Hi $kChatName, reconnect me',
       );
     }
     final expired = _link?.expiresAt?.isBefore(DateTime.now()) ?? true;

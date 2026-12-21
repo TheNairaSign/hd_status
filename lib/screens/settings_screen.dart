@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../widgets/brand/trueres_logo.dart';
 import '../api/api_client.dart';
 import '../api/api_config.dart';
 import '../hd/hd_gate.dart';
@@ -72,7 +73,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final pro = _backend.session.user?.pro;
     final ok = await _confirm(
       title: 'Delete your account?',
-      body: 'This deletes your HD Status account, Pro grants, bonus posts, send history and referral, '
+      body: 'This deletes your $kAppName account, Pro grants, bonus posts, send history and referral, '
           'and unlinks every phone. It can’t be undone.'
           '${pro?.hasStoreSource ?? false ? '\n\nDeleting your account does not cancel a store subscription. Cancel it in Google Play or the App Store.' : ''}',
       action: 'Delete',
@@ -336,7 +337,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ]),
             ],
             const SizedBox(height: AppSpacing.xl),
-            Center(child: Text('HD Status ${_backend.appVersion}', style: monoStyle(context, size: 12))),
+            Center(
+              child: Column(
+                children: [
+                  const TrueResLogo(size: 40),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text('$kAppName ${_backend.appVersion}', style: monoStyle(context, size: 12)),
+                ],
+              ),
+            ),
           ],
         ),
       ),

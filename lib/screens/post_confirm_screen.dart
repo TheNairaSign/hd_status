@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../brand.dart';
 import '../api/api_client.dart';
 import '../api/api_models.dart';
 import '../hd/hd_gate.dart';
@@ -360,7 +361,7 @@ class _PostConfirmScreenState extends State<PostConfirmScreen> with WidgetsBindi
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        'Arrives in your WhatsApp chat with HD Status',
+                        'Arrives in your WhatsApp chat with $kChatName',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: palette.secondaryText),
                       ),

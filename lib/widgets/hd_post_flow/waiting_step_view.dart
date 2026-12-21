@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../brand.dart';
 import '../../services/backend.dart';
 import '../../theme/app_theme.dart';
 import '../hd_widgets.dart';
@@ -104,7 +105,7 @@ class WaitingStepView extends StatelessWidget {
   if (poll != null && poll.allFailed) {
     final e = poll.lastError;
     return (
-      "We couldn't check with HD Status",
+      "We couldn't check with $kAppName",
       'Your message may have arrived, but every check failed'
           '${e != null ? ' (${e.code == 'NETWORK' ? 'no connection' : e.code})' : ''}. '
           'Check your connection, then tap Check again.',
@@ -115,7 +116,7 @@ class WaitingStepView extends StatelessWidget {
     return (
       'Your number is linked, but the chat is closed',
       "We haven't received a new message from you in the last 24 hours. "
-          'Send any message to HD Status in WhatsApp, then tap Check again.',
+          'Send any message to $kChatName in WhatsApp, then tap Check again.',
     );
   }
   return (

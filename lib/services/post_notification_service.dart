@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../brand.dart';
+
 /// Tells the user how a post ended when they've left the app while it was
 /// sending (to wait in WhatsApp, say). Nothing is shown while the app is in
 /// front: the screen already says it. Uses the notification permission
@@ -59,7 +61,7 @@ class PostNotificationService {
       inChat ? 'Your HD $noun $be in your chat' : 'Your HD $noun $be on the way',
       inChat
           ? 'Open WhatsApp and forward $it to your Status.'
-          : "${plural ? "They'll" : "It'll"} be in your WhatsApp chat with HD Status in a moment.",
+          : "${plural ? "They'll" : "It'll"} be in your WhatsApp chat with $kChatName in a moment.",
     );
   }
 

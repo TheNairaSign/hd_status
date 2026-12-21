@@ -8,6 +8,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../brand.dart';
 import '../engine/constants.dart';
 import '../engine/segment_planner.dart';
 import '../hd/hd_gate.dart';
@@ -330,7 +331,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('File too large'),
-        content: Text('This file is ${formatBytes(size)}. HD Status can prepare files up to 4 GB. '
+        content: Text('This file is ${formatBytes(size)}. $kAppName can prepare files up to 4 GB. '
             'Please choose a shorter clip.'),
         actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
       ),

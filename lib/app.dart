@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'brand.dart';
 import 'screens/content_screens.dart';
 import 'screens/home_screen.dart';
+import 'screens/splash_screen.dart';
 import 'screens/welcome_screen.dart';
 import 'services/ad_consent_service.dart';
 import 'services/backend.dart';
@@ -19,7 +21,7 @@ class HdStatusApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'HD Status',
+      title: kAppName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
@@ -54,9 +56,17 @@ class _StartupGateState extends State<_StartupGate> {
   bool _gaveUpWaiting = false;
   Timer? _waitTimer;
 
+  /// The start screen stays up at least this long, so a fast launch
+  /// doesn't flash it.
+  static const _splashMinimum = Duration(milliseconds: 900);
+  bool _splashShownLongEnough = false;
+
   @override
   void initState() {
     super.initState();
+    Timer(_splashMinimum, () {
+      if (mounted) setState(() => _splashShownLongEnough = true);
+    });
     _backendReady = BillingService.instance.configure().then((_) => _backend.start());
     _backend.addListener(_onBackend);
     _onboarding.hasSeenWelcome().then((seen) {
@@ -112,12 +122,23 @@ class _StartupGateState extends State<_StartupGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (_seenWelcome == null) return const Scaffold(body: SizedBox.shrink());
-    if (_seenWelcome == false) return WelcomeScreen(onDone: _goHome);
-    if (_backend.needsForceUpdate) return const ForceUpdateScreen();
-    if (!_checkedPolicies && !_gaveUpWaiting && _backend.status == BackendStatus.starting) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    // Fades from the start screen to whatever comes next.
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      child: _current(),
+    );
+  }
+
+  Widget _current() {
+    if (_seenWelcome == null || !_splashShownLongEnough) {
+      return const SplashScreen(key: ValueKey('splash'));
     }
-    return const HomeScreen();
+    if (_seenWelcome == false) return WelcomeScreen(key: const ValueKey('welcome'), onDone: _goHome);
+    if (_backend.needsForceUpdate) return const ForceUpdateScreen(key: ValueKey('update'));
+    if (!_checkedPolicies && !_gaveUpWaiting && _backend.status == BackendStatus.starting) {
+      // Waiting on the server: same screen, with a progress line.
+      return const SplashScreen(key: ValueKey('splash'), busy: true);
+    }
+    return const HomeScreen(key: ValueKey('home'));
   }
 }

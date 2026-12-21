@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../brand.dart';
 import 'api_log.dart';
 
 /// Error codes from the Mobile API spec §1. The app branches on these; the
@@ -131,7 +132,7 @@ class ApiClient {
   static ApiException _networkError() => const ApiException(
         status: 0,
         code: ApiErrorCode.network,
-        message: "Can't reach HD Status. Check your connection and try again.",
+        message: "Can't reach $kAppName. Check your connection and try again.",
       );
 
   static Object? _tryDecode(String body) {

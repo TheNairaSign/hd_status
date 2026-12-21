@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../brand.dart';
 import '../api/api_client.dart';
 import '../api/api_config.dart';
 import '../api/api_models.dart';
@@ -129,7 +130,7 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
     String? url;
     if (_reconnect) {
       url = _backend.reconnectLink;
-      text = Uri.tryParse(url ?? '')?.queryParameters['text'] ?? 'Hi HD Status, reconnect me';
+      text = Uri.tryParse(url ?? '')?.queryParameters['text'] ?? 'Hi $kChatName, reconnect me';
     } else {
       if (_link == null || (_link!.expiresAt?.isBefore(DateTime.now()) ?? true)) await _loadLink();
       final link = _link;
@@ -235,7 +236,7 @@ class _ConnectScreenState extends State<ConnectScreen> with WidgetsBindingObserv
                             ConnectMessagePreview(
                               message: _reconnect
                                   ? (Uri.tryParse(_backend.reconnectLink ?? '')?.queryParameters['text'] ??
-                                      'Hi HD Status, reconnect me')
+                                      'Hi $kChatName, reconnect me')
                                   : (_link?.prefilledText ?? ''),
                               // In dev builds the number field below is needed first.
                               onTap: ApiConfig.devRoutes || (!_reconnect && _link == null) ? null : _open,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../brand.dart';
 import '../../hd/hd_media.dart';
 import 'post_timeline_view.dart';
 
@@ -50,7 +51,7 @@ class PreparingStepView extends StatelessWidget {
       thumbPath: thumbPath,
       isVideo: isVideo,
       mediaLabel: postMediaLabel(clipPrefix: clipPrefix, isVideo: isVideo, duration: duration),
-      destination: 'To your WhatsApp chat with HD Status',
+      destination: 'To your WhatsApp chat with $kChatName',
       headline: 'Getting it ready',
       active: PostStage.prepare,
       activeProgress: switch (stage) {

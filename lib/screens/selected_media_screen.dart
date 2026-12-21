@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../brand.dart';
 import '../channels/media_probe_channel.dart';
 import '../engine/constants.dart';
 import '../engine/optimization_engine.dart';
@@ -59,7 +60,7 @@ class _SelectedMediaScreenState extends State<SelectedMediaScreen> {
         final gb = (sizeBytes / (1024 * 1024 * 1024)).toStringAsFixed(1);
         if (mounted) {
           setState(() {
-            _errorMessage = 'This file is ${gb}GB — too large for HD Status to prepare. '
+            _errorMessage = 'This file is ${gb}GB — too large for $kAppName to prepare. '
                 'Please choose a shorter clip (under 30 min).';
           });
         }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
+import '../brand.dart';
 import '../api/api_client.dart';
 import '../api/api_models.dart';
 import '../hd/hd_gate.dart';
@@ -207,7 +208,7 @@ class ForceUpdateScreen extends StatelessWidget {
                 const Spacer(flex: 3),
                 Icon(Icons.system_update_rounded, size: 44, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(height: AppSpacing.lg),
-                Text('Update HD Status',
+                Text('Update $kAppName',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontSize: 28)),
                 const SizedBox(height: AppSpacing.sm),
                 Text(

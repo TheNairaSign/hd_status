@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Adaptive launcher icon background (HD Status 3.0 ink). -->
+    <!-- Adaptive launcher icon background (TrueRes ink). -->
     <color name="ic_launcher_background">#18181B</color>
+    <!-- Launch screen background: the same ink, so icon → splash → start
+         screen reads as one surface. -->
+    <color name="splash_background">#18181B</color>
 </resources>

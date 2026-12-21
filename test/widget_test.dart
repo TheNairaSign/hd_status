@@ -21,7 +21,11 @@ void main() {
     SharedPreferences.setMockInitialValues({});
 
     await tester.pumpWidget(const HdStatusApp());
-    await tester.pumpAndSettle();
+    // The start screen comes first: the TrueRes logo and the tagline.
+    await tester.pump();
+    expect(find.bySemanticsLabel('TrueRes'), findsOneWidget);
+    expect(find.text('HD Status for WhatsApp'), findsOneWidget);
+    await _pastSplash(tester);
 
     expect(find.text('HD posts through your own WhatsApp chat'), findsOneWidget);
     expect(find.text('What are we posting today?'), findsNothing);
@@ -37,9 +41,16 @@ void main() {
     SharedPreferences.setMockInitialValues({'welcome_seen': true});
 
     await tester.pumpWidget(const HdStatusApp());
-    await tester.pumpAndSettle();
+    await _pastSplash(tester);
 
     expect(find.text('What are we posting today?'), findsOneWidget);
     expect(find.text('HD posts through your own WhatsApp chat'), findsNothing);
   });
+}
+
+/// The start screen stays up for at least 900 ms (a timer, which
+/// pumpAndSettle alone doesn't wait for).
+Future<void> _pastSplash(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 1));
+  await tester.pumpAndSettle();
 }

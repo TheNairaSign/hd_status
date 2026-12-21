@@ -1,0 +1,6 @@
+// Version numbers come from pubspec.yaml via Flutter's generated config, so
+// the extension always matches the app (App Store requires it). Only
+// Generated.xcconfig is included: the extension links no pods.
+#include "../Flutter/Generated.xcconfig"
+
+HD_APP_GROUP = group.com.example.hdStatus

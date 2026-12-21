@@ -15,12 +15,17 @@ class SharedFile {
     if (m is! Map) return null;
     final path = m['path'];
     if (path is! String || path.isEmpty) return null;
-    return SharedFile(path: path, name: (m['name'] as String?) ?? path.split('/').last, mimeType: (m['mimeType'] as String?) ?? '');
+    return SharedFile(
+      path: path,
+      name: (m['name'] as String?) ?? path.split('/').last,
+      mimeType: (m['mimeType'] as String?) ?? '',
+    );
   }
 }
 
-/// "Share to HD Status" (Android): photos and videos sent from the Gallery
-/// or another app. A share that launches the app is fetched with
+/// "Share to HD Status": photos and videos sent from the Gallery/Photos or
+/// another app. Android receives them in MainActivity; iPhone through the
+/// Share Extension (ios/ShareExtension) and IncomingSharePlugin.swift. A share that launches the app is fetched with
 /// [takePending]; one that arrives while it's open comes on [shares].
 class IncomingShareService {
   IncomingShareService._() {
@@ -52,12 +57,16 @@ class IncomingShareService {
   Future<List<SharedFile>> takePending() async {
     final queued = List<SharedFile>.of(_queued);
     _queued.clear();
-    if (defaultTargetPlatform != TargetPlatform.android) return queued;
+    final supported = defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
+    if (!supported) return queued;
     try {
       // The launch share first, then later ones; a file shared twice once.
       final all = [..._parse(await _channel.invokeMethod<Object?>('takePending')), ...queued];
       final seen = <String>{};
-      return [for (final f in all) if (seen.add(f.path)) f];
+      return [
+        for (final f in all)
+          if (seen.add(f.path)) f,
+      ];
     } on MissingPluginException {
       return queued;
     } on PlatformException {

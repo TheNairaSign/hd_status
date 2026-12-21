@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../brand.dart';
 import '../api/api_client.dart';
 import '../api/api_config.dart';
 import '../api/api_models.dart';
@@ -99,12 +100,10 @@ class HdGate {
   }
 
   /// Shown instead of an ad when the server asks a Pro account for one.
-  static const proAdMessage =
-      "Your Pro posts are still updating, so we didn't show you an ad. Try again in a moment.";
+  static const proAdMessage = "Your Pro posts are still updating, so we didn't show you an ad. Try again in a moment.";
 
   /// One quota check for a reward that was earned but not yet confirmed.
-  static Future<AdUnlock> recheckReward() async =>
-      await _rewardCredited() ? AdUnlock.unlocked : AdUnlock.pending;
+  static Future<AdUnlock> recheckReward() async => await _rewardCredited() ? AdUnlock.unlocked : AdUnlock.pending;
 
   static Future<bool> _rewardCredited() async {
     try {
@@ -117,10 +116,10 @@ class HdGate {
 
   /// User-facing text for an ad attempt that didn't unlock anything.
   static String adProblemMessage(AdUnlock result) => switch (result) {
-        AdUnlock.notAllowed => 'Ads are off under your privacy choices. Change them in Settings, or go Pro.',
-        AdUnlock.cancelled => 'The ad was closed before the end, so nothing was unlocked.',
-        _ => "We couldn't load an ad right now. Try again in a moment.",
-      };
+    AdUnlock.notAllowed => 'Ads are off under your privacy choices. Change them in Settings, or go Pro.',
+    AdUnlock.cancelled => 'The ad was closed before the end, so nothing was unlocked.',
+    _ => "We couldn't load an ad right now. Try again in a moment.",
+  };
 
   /// Opens the paywall and reports whether the user is Pro afterwards.
   static Future<bool> paywall(BuildContext context, {String heading = 'More HD posts with Pro'}) async {
@@ -167,9 +166,8 @@ class HdGate {
       info = await probeForHd(path, name);
     } catch (_) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("We can't read this file. Try a different one.")),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text("We can't read this file. Try a different one.")));
       return;
     }
     if (!context.mounted) return;
@@ -183,16 +181,18 @@ class HdGate {
 
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => info.needsSplitting
-            ? LongVideoHdScreen(info: info)
-            : PostConfirmScreen(source: HdPostSource(info: info)),
+        builder: (_) =>
+            info.needsSplitting ? LongVideoHdScreen(info: info) : PostConfirmScreen(source: HdPostSource(info: info)),
       ),
     );
   }
 
-  /// iPhone has no on-device encoder yet (the probe/encode channels are
-  /// Android-only), so HD posting is switched off there.
-  static bool get supportedOnThisDevice => !Platform.isIOS;
+  /// iPhone uses the Swift port of the native media code (ios/Runner/Media).
+  /// Build with `--dart-define=HD_IOS=false` to switch HD off there again
+  /// (Home then says it's coming soon).
+  static const _iosHdEnabled = bool.fromEnvironment('HD_IOS', defaultValue: true);
+
+  static bool get supportedOnThisDevice => !Platform.isIOS || _iosHdEnabled;
 
   static const iosUnavailableMessage = 'HD posting is coming to iPhone soon.';
 
@@ -221,9 +221,9 @@ class HdGate {
     if (!supportedOnThisDevice) return iosUnavailableMessage;
     final backend = HdBackend.instance;
     final config = backend.config;
-    if (backend.status == BackendStatus.starting) return 'Still connecting to HD Status. Try again in a moment.';
+    if (backend.status == BackendStatus.starting) return 'Still connecting to $kAppName. Try again in a moment.';
     if (backend.status == BackendStatus.offline || config == null) {
-      return "Can't reach HD Status. Check your connection and try again.";
+      return "Can't reach $kAppName. Check your connection and try again.";
     }
     if (config.maintenanceMode) return "HD posting is paused for maintenance. We'll be back soon.";
     if (!backend.hdAvailable) return "HD posting isn't available in your region yet.";

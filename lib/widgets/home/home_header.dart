@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../brand.dart';
 import '../../screens/paywall_screen.dart';
 import '../../screens/settings_screen.dart';
 import '../../theme/app_theme.dart';
-import '../app_icon.dart';
 
-/// Top header bar for HomeScreen showing the app icon, title, Pro status/button,
+/// Top header bar for HomeScreen showing the TrueRes name, Pro status/button,
 /// and Settings icon button.
 class HomeHeader extends StatelessWidget {
   const HomeHeader({
@@ -26,14 +26,15 @@ class HomeHeader extends StatelessWidget {
 
     return Row(
       children: [
-        const AppIcon(size: 28),
-        const SizedBox(width: 10),
         Text(
-          'HD Status',
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                fontSize: 17,
-              ),
+          kAppName,
+          style: TextStyle(
+            fontFamily: AppFonts.display,
+            fontWeight: FontWeight.w800,
+            fontSize: 24,
+            letterSpacing: -0.5,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
         ),
         const Spacer(),
         if (isPro)

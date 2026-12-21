@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../brand.dart';
 import '../../theme/app_theme.dart';
 import '../hd_widgets.dart';
 import 'post_flow_shared.dart';
@@ -96,9 +97,9 @@ class HdPostTimelineView extends StatelessWidget {
 
 /// Notes shared by both phases for the stages after the active one.
 const pendingStageNotes = {
-  PostStage.upload: 'To HD Status',
-  PostStage.send: 'HD Status sends it to your chat',
-  PostStage.inChat: 'From the HD Status number',
+  PostStage.upload: 'To $kAppName',
+  PostStage.send: '$kChatName sends it to your chat',
+  PostStage.inChat: 'From the $kChatName number',
   PostStage.forward: 'Your turn: one forward from the chat',
 };
 

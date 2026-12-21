@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../brand.dart';
 import '../../api/api_models.dart';
 import '../../hd/hd_gate.dart';
 import '../../services/backend.dart';
@@ -69,7 +70,7 @@ class HomeBanners extends StatelessWidget {
 
     if (backend.status == BackendStatus.offline) {
       banners.add(HomeBanner(
-        text: "Can't reach HD Status right now. Check your connection and try again.",
+        text: "Can't reach $kAppName right now. Check your connection and try again.",
         actionLabel: 'Retry',
         onAction: backend.start,
       ));

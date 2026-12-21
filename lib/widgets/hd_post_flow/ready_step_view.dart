@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../brand.dart';
 import '../../theme/app_theme.dart';
 import '../hd_widgets.dart';
 import '../primary_button.dart';
@@ -58,12 +59,12 @@ class _ReadyStepViewState extends State<ReadyStepView> {
     final noun = w.isVideo || w.multi ? 'video' : 'photo';
     final where = w.deliveryConfirmed ? 'in your chat' : 'on the way to your chat';
     final body = w.multi
-        ? 'Your ${w.sentCount == 1 ? 'clip is' : '${w.sentCount} clips are'} $where with HD Status. '
+        ? 'Your ${w.sentCount == 1 ? 'clip is' : '${w.sentCount} clips are'} $where with $kChatName. '
             'Forward ${w.sentCount == 1 ? 'it' : 'them in order'} to post to Status.'
-        : 'Your HD $noun is $where with HD Status. Forward it to post it to Status.';
+        : 'Your HD $noun is $where with $kChatName. Forward it to post it to Status.';
 
     final cards = [
-      (title: 'Open the HD Status chat', body: 'Your $noun is the newest message from HD Status.'),
+      (title: 'Open the $kChatName chat', body: 'Your $noun is the newest message from $kChatName.'),
       (title: 'Long-press the $noun', body: 'Press and hold it, then tap the forward arrow.'),
       (title: 'Choose My status', body: 'Pick My status in the list and send.'),
     ];

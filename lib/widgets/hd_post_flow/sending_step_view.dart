@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../brand.dart';
 import '../hd_widgets.dart';
 import 'post_timeline_view.dart';
 
@@ -52,7 +53,7 @@ class SendingStepView extends StatelessWidget {
       thumbPath: thumbPath,
       isVideo: isVideo,
       mediaLabel: postMediaLabel(clipPrefix: clipPrefix, isVideo: isVideo, duration: duration),
-      destination: 'To your WhatsApp chat with HD Status${phone == null ? '' : ' on $phone'}',
+      destination: 'To your WhatsApp chat with $kChatName${phone == null ? '' : ' on $phone'}',
       headline: switch (active) {
         PostStage.inChat || PostStage.forward => 'Almost in your chat',
         _ => 'Sending it in HD',
@@ -66,7 +67,7 @@ class SendingStepView extends StatelessWidget {
         if (sendStep == SendStep.processing)
           PostStage.send: 'Preparing your HD video… can take a couple of minutes for a long clip'
         else if (sendStep == SendStep.sending)
-          PostStage.send: showPreparedStep ? 'Preparing it for WhatsApp' : 'HD Status is sending it to you'
+          PostStage.send: showPreparedStep ? 'Preparing it for WhatsApp' : '$kChatName is sending it to you'
         else if (!uploading)
           PostStage.send: 'Sent',
         if (sendStep == SendStep.sent) PostStage.inChat: 'Waiting for WhatsApp to confirm',

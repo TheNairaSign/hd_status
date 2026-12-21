@@ -28,6 +28,103 @@ Add a new section at the top of the history, using this template:
 
 ---
 
+## 2026-12-21 18:30 +0100 · Renamed to TrueRes: new logo, icons and start screen
+**Commit:** uncommitted
+
+**What:** The app is now **TrueRes** (store title: "TrueRes: HD Status for
+WhatsApp"). The new logo is the name stacked in two lines, "True" in white
+over "Res" in coral, with a small white square (a "pixel step") on
+the baseline after "Res", on near-black. It is used for the launcher icons on
+both platforms, on Welcome's top bar, in Settings' footer, and on a new
+start screen. Home's header shows the name alone, in the display face at
+24 pt (the logo beside it repeated the same word). The start screen shows the logo on near-black with
+"HD Status for WhatsApp" under it, and gets a progress line when the wait is
+on the server.
+
+**How:**
+- `lib/brand.dart` holds `kAppName` and `kChatName` (the WhatsApp bot's
+  display name) plus the brand colours. Every user-facing "HD Status" string
+  in `lib/` now uses one of them. `kChatName` must match the bot's display
+  name in Meta Business Manager: until Meta approves "TrueRes" there, set it
+  back to "HD Status".
+- `lib/widgets/brand/trueres_logo.dart`: `paintTrueResMark` draws the
+  wordmark (Bricolage Grotesque ExtraBold). `TrueResLogo` (on a rounded
+  square, or `.bare` for the splash) and `TrueResLockup` (logo + name) are
+  built on it. It replaces the placeholder `lib/widgets/app_icon.dart`.
+- `tool/generate_app_icon_test.dart` uses the same painter, so the icons and
+  the in-app logo can't drift. It writes the Android legacy and adaptive
+  icons, the iOS AppIcon set, and the splash images (`drawable-*/splash_logo.png`
+  and `LaunchImage.imageset`, 160 dp/pt). Re-run it with
+  `flutter test tool/generate_app_icon_test.dart`, then strip the iOS icons'
+  alpha (sips JPEG round-trip).
+- iOS icon has light, dark and tinted versions (iOS 18+ switches with the
+  home-screen appearance; earlier iOS uses the light one). Light: ink "True",
+  deep-coral "Res" and ink pixel on off-white. Dark: the brand icon. Tinted:
+  greyscale on black. `AppIcon.appiconset` is now a single-size set (three
+  1024 px images plus `Contents.json`, written by the icon script); Xcode makes
+  the smaller sizes, so the old per-size `Icon-App-*.png` files are gone.
+  Android keeps one adaptive icon with a monochrome layer for themed icons.
+- Native launch screens use the same near-black and logo: Android
+  `launch_background.xml`, plus `values-v31` / `values-night-v31` for the
+  Android 12+ splash API; iOS `LaunchScreen.storyboard`.
+- `lib/screens/splash_screen.dart` continues the native splash with the logo
+  in the same place. `_StartupGate` (`lib/app.dart`) shows it for at least
+  900 ms, and while waiting on the server, then fades to the next screen
+  (`AnimatedSwitcher`).
+- Launcher names: `android:label` (app and share target) and iOS
+  `CFBundleDisplayName` (app and Share Extension) are "TrueRes". The iOS
+  photo-permission text and share-extension messages are renamed too.
+- Tests: `test/widget_test.dart` checks the start screen comes first and
+  waits it out. `flutter analyze` clean; 57 tests pass; Android debug APK and
+  iOS simulator builds succeed.
+
+## 2026-12-21 14:54 +0100 · Share to HD Status on iPhone
+**Commit:** uncommitted
+
+**What changed**
+- HD Status now appears in the iPhone share sheet for photos and videos (up to 30 at once). Sharing opens the app: one file opens like picking it on Home; several open the post flow together, the same as on Android. Sharing anything else shows "Only photos and videos can be sent to HD Status."
+
+**How it works**
+- New Share Extension target `ShareExtension` (bundle `com.example.hdStatus.ShareExtension`) in `ios/ShareExtension/`.
+  - `ShareViewController` copies each shared file into the App Group `group.com.example.hdStatus`, under `incoming/`, lists them in `incoming/pending.json`, and opens the app at `hdstatus://share`.
+  - Extensions can't call `UIApplication.open` directly, so it is called through the runtime on the UIApplication found in the responder chain. Extension-safe builds are required by Xcode.
+- `IncomingSharePlugin.swift` serves the same channel as Android (`com.example.hd_status/incoming_share`). `takePending` handles a cold start. A `shared` call is sent when the app becomes active with new files. Taking the files moves them to `Caches/incoming/`, which the 24-hour temp cleanup already covers, and clears the list so each share arrives once.
+- Dart: `IncomingShareService` now runs on iOS too. Home's share handling is unchanged.
+- Project changes:
+  - The `hdstatus` URL scheme and the `HDAppGroup` key in `Runner/Info.plist`.
+  - App Group entitlements for both targets.
+  - The extension is embedded before Flutter's script phases (avoids Xcode's build cycle error).
+  - `ShareExtension.xcconfig` takes the version and build number from pubspec, so they always match the app.
+- **Before a device build:** the App Group needs registering for the team (78GC9KLAUG). Xcode's automatic signing does this, or add it under Signing & Capabilities for both targets.
+- Simulator and release (no-codesign) builds compile. Not yet tested in a simulator or on an iPhone.
+
+**Files:** `ios/ShareExtension/*`, `ios/Runner/Media/IncomingSharePlugin.swift`, `ios/Runner/AppDelegate.swift`, `ios/Runner/Info.plist`, `ios/Runner/Runner.entitlements`, `ios/Runner.xcodeproj/project.pbxproj`, `lib/services/incoming_share_service.dart`
+
+## 2026-12-21 14:54 +0100 · HD posting on iPhone (Swift port of the media code)
+**Commit:** uncommitted
+
+**What changed**
+- HD posting is switched back on for iPhone. Photos and videos are prepared on the phone and sent the same way as on Android. Build with `--dart-define=HD_IOS=false` to switch it off again (Home then says it's coming to iPhone soon).
+
+**How it works**
+- `ios/Runner/Media/` holds the Swift versions of the Android media code. They use the same channel names, methods and result maps, so the Dart code is shared:
+  - `MediaProbe.swift` (`media_probe`): size, dimensions, rotation, duration, bitrate and an upright thumbnail, via AVFoundation/ImageIO. Also the trim screen's filmstrip frames.
+  - `CloudImagePreparer.swift` (`cloud_media.prepareImage`): an upright JPEG that fits under the limit is copied with GPS removed. Otherwise it is re-encoded at quality 90/85/80, then scaled down from 4096 px in 15% steps (not below 1080 px). Transparent areas are flattened onto white.
+  - `VideoEncoder.swift` (`video_encoder` + events): AVAssetReader/AVAssetWriter.
+    - H.264 Main profile with no B-frames and AAC audio, in an MP4 with the index at the front (faststart).
+    - Turned upright and scaled to the size Dart asks for, capped at 30 fps, trimmed for clips, at the requested average bitrate.
+    - One job at a time. Progress events every 200 ms; a cancel sends no event, as on Android.
+    - Unlike Android (which can only get High), it outputs the Main profile the Cloud API spec asks for.
+  - `HdMediaPlugin.swift` registers the channels plus `storage.freeBytes`.
+- `HdGate.supportedOnThisDevice` is now on for iOS unless `HD_IOS=false`.
+- Fixed the iPhone home-screen and permission-prompt name: `CFBundleDisplayName` was "Hd Status" and is now "HD Status".
+- Run in the iOS simulator (iPhone 17 Pro, iOS 26.0) on 2026-12-21:
+  - Welcome and Home rendered, and the gallery loaded after allowing photo access.
+  - Tapping a photo opened Post confirm. The Swift probe read it, and the Swift photo preparer produced a 4032×3024 JPEG of about 5.0 MB with no location data ("Ready to send").
+  - Video encoding and the Share Extension were not exercised there. Encode output (size against the limit, orientation, audio, fps) is not yet checked on an iPhone.
+
+**Files:** `ios/Runner/Media/MediaProbe.swift`, `ios/Runner/Media/CloudImagePreparer.swift`, `ios/Runner/Media/VideoEncoder.swift`, `ios/Runner/Media/HdMediaPlugin.swift`, `ios/Runner/AppDelegate.swift`, `ios/Runner.xcodeproj/project.pbxproj`, `lib/hd/hd_gate.dart`
+
 ## 2026-12-10 03:24 +0100 · HD hidden on iPhone; sharing into the app made reliable
 **Commit:** `05d0b06`
 

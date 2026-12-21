@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../brand.dart';
 import '../channels/video_encoder_channel.dart';
 import '../engine/optimization_engine.dart';
 import '../models/media_info.dart';
@@ -189,7 +190,7 @@ class _SplittingScreenState extends State<SplittingScreen> {
                 TextButton(onPressed: _stopRemaining, child: const Text('Stop')),
                 const SizedBox(height: AppSpacing.lg),
                 Text(
-                  'Keep HD Status open until this finishes',
+                  'Keep $kAppName open until this finishes',
                   style: textTheme.bodySmall?.copyWith(color: context.appPalette.secondaryText),
                 ),
               ],

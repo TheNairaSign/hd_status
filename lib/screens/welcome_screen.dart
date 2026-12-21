@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/brand/trueres_logo.dart';
 import '../services/backend.dart';
 import '../services/onboarding_service.dart';
 import '../theme/app_theme.dart';
@@ -84,16 +85,18 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // Top Navigation Bar (Skip)
+            // Top bar: the TrueRes lockup and Skip.
             Padding(
               padding: const EdgeInsets.only(
                 left: AppSpacing.screenPadding,
                 right: AppSpacing.screenPadding,
                 top: AppSpacing.sm,
               ),
-              child: Align(
-                alignment: Alignment.topRight,
-                child: TextButton(
+              child: Row(
+                children: [
+                  const TrueResLockup(logoSize: 30, fontSize: 18),
+                  const Spacer(),
+                  TextButton(
                   onPressed: _dismiss,
                   style: TextButton.styleFrom(
                     foregroundColor: palette.secondaryText,
@@ -105,7 +108,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     ),
                   ),
                   child: const Text('Skip'),
-                ),
+                  ),
+                ],
               ),
             ),
 
@@ -251,7 +255,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                'We prepare your photo or video and send it to your chat with HD Status. Forward it to post it to Status.',
+                'We prepare your photo or video and send it to your chat with $kChatName. Forward it to post it to Status.',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: palette.secondaryText,
                       fontSize: 15,
@@ -377,7 +381,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                      child: Text('HD Status',
+                      child: Text(kChatName,
                           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: palette.secondaryText)),
                     ),
                     Container(
