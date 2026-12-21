@@ -29,7 +29,7 @@ Add a new section at the top of the history, using this template:
 ---
 
 ## 2026-12-21 23:50 +0100 · Pixel step after the name on Home
-**Commit:** uncommitted
+**Commit:** `8b70145`
 
 **What:** Home's header name "TrueRes" now ends with the logo's pixel step:
 a small square on the baseline, in the theme's coral.
