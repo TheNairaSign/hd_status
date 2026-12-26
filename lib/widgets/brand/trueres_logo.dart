@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../brand.dart';
@@ -7,23 +9,27 @@ export '../../brand.dart';
 
 /// Draws the TrueRes mark centred in a [size] square: the name stacked in
 /// two lines, "True" in white over "Res" in coral, in the display face
-/// (Bricolage Grotesque ExtraBold). Shared by the launcher-icon generator
-/// (tool/generate_app_icon_test.dart) and [TrueResLogo], so the icon and the
-/// in-app logo are always the same drawing.
+/// (Bricolage Grotesque ExtraBold), inside a ring of three Status segments,
+/// two unopened (coral) and one opened (faded). Shared by the launcher-icon
+/// generator (tool/generate_app_icon_test.dart) and [TrueResLogo], so the
+/// icon and the in-app logo are always the same drawing.
 ///
-/// [markScale] sizes the wordmark: at 0.70 the type is 25% of the square,
-/// as on the app icon. [background] null leaves the square clear
+/// [markScale] is the ring's outer diameter as a share of the square; the
+/// wordmark scales with it. [background] null leaves the square clear
 /// (adaptive-icon foreground, splash).
 void paintTrueResMark(
   Canvas canvas,
   double size, {
   required String fontFamily,
-  double markScale = 0.70,
+  double markScale = 0.80,
   Color? background,
   double cornerRadius = 0,
   Color topColor = kBrandWhite,
   Color bottomColor = kBrandCoral,
   Color pixelColor = kBrandWhite,
+  Color unopenedColor = kBrandCoral,
+  // Translucent, so it also stays fainter in Android's one-colour themed icon.
+  Color openedColor = const Color(0x59FFFFFF),
 }) {
   if (background != null) {
     final rect = Rect.fromLTWH(0, 0, size, size);
@@ -35,7 +41,28 @@ void paintTrueResMark(
     }
   }
 
-  final fontSize = size * markScale * 0.357;
+  // Three segments from 12 o'clock, clockwise: the first is opened.
+  final diameter = size * markScale;
+  final stroke = diameter * 0.055;
+  final radius = (diameter - stroke) / 2;
+  const third = math.pi * 2 / 3;
+  // Visible gap plus the round caps, which extend past each arc's ends.
+  final gap = stroke * 2 / radius;
+  for (var i = 0; i < 3; i++) {
+    canvas.drawArc(
+      Rect.fromCircle(center: Offset(size / 2, size / 2), radius: radius),
+      -math.pi / 2 + third * i + gap / 2,
+      third - gap,
+      false,
+      Paint()
+        ..color = i == 0 ? openedColor : unopenedColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  final fontSize = diameter * 0.30;
   TextPainter line(String text, Color color) => TextPainter(
         text: TextSpan(
           text: text,
@@ -57,7 +84,7 @@ void paintTrueResMark(
   // is centred as a block.
   final lineStep = fontSize * 0.98;
   final x = (size - top.width) / 2;
-  final y = size / 2 - lineStep;
+  final y = size / 2 - lineStep + fontSize * 0.04; // optical centre
   top.paint(canvas, Offset(x, y));
   bottom.paint(canvas, Offset(x, y + lineStep));
 
@@ -101,7 +128,7 @@ class _MarkPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) => bare
-      ? paintTrueResMark(canvas, size.width, fontFamily: AppFonts.display, markScale: 0.80)
+      ? paintTrueResMark(canvas, size.width, fontFamily: AppFonts.display, markScale: 0.90)
       : paintTrueResMark(
           canvas,
           size.width,

@@ -6,7 +6,7 @@
 //
 // The mark itself is drawn by paintTrueResMark (lib/widgets/brand/
 // trueres_logo.dart), the same code as the in-app logo: "True" over a coral
-// "Res" in Bricolage Grotesque ExtraBold, on near-black.
+// "Res" in Bricolage Grotesque ExtraBold, in a three-segment Status ring.
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -45,11 +45,11 @@ void main() {
         // Legacy (pre-Android 8) icon: 48 dp rounded square.
         final legacy = (48 * e.value).round();
         await _write('$res/mipmap-${e.key}/ic_launcher.png', legacy,
-            (c, s) => _paint(c, s, markScale: 0.70, background: kBrandInk, cornerRadius: s * 0.22));
-        // Adaptive foreground: 108 dp; the two-line wordmark stays inside
-        // the 66 dp safe circle, corners included.
+            (c, s) => _paint(c, s, markScale: 0.80, background: kBrandInk, cornerRadius: s * 0.22));
+        // Adaptive foreground: 108 dp; the ring (63 dp) stays inside the
+        // 66 dp safe circle.
         final fg = (108 * e.value).round();
-        await _write('$res/mipmap-${e.key}/ic_launcher_foreground.png', fg, (c, s) => _paint(c, s, markScale: 0.56));
+        await _write('$res/mipmap-${e.key}/ic_launcher_foreground.png', fg, (c, s) => _paint(c, s, markScale: 0.58));
       }
 
       // Full-colour icon beside Android notifications (64 dp at xxhdpi). The
@@ -68,25 +68,27 @@ void main() {
       // Light: ink "True", the light theme's deeper coral, on the app's off-white.
       await _write('$ios/AppIcon.png', 1024, (c, s) => paintTrueResMark(c, s,
           fontFamily: _font, background: const Color(0xFFF5F5F3),
-          topColor: kBrandInk, bottomColor: const Color(0xFFBF4019), pixelColor: kBrandInk));
+          topColor: kBrandInk, bottomColor: const Color(0xFFBF4019), pixelColor: kBrandInk,
+          unopenedColor: const Color(0xFFBF4019), openedColor: const Color(0x3818181B)));
       // Dark: the brand icon as is.
-      await _write('$ios/AppIcon-Dark.png', 1024, (c, s) => _paint(c, s, markScale: 0.70, background: kBrandInk));
+      await _write('$ios/AppIcon-Dark.png', 1024, (c, s) => _paint(c, s, markScale: 0.80, background: kBrandInk));
       // Tinted: greyscale on black; iOS colours it by brightness, so "Res"
       // in mid-grey stays distinct from the white "True" and pixel.
       await _write('$ios/AppIcon-Tinted.png', 1024, (c, s) => paintTrueResMark(c, s,
           fontFamily: _font, background: const Color(0xFF000000),
-          topColor: kBrandWhite, bottomColor: const Color(0xFF9A9A9A), pixelColor: kBrandWhite));
+          topColor: kBrandWhite, bottomColor: const Color(0xFF9A9A9A), pixelColor: kBrandWhite,
+          unopenedColor: kBrandWhite, openedColor: const Color(0xFF5A5A5A)));
       File('$ios/Contents.json').writeAsStringSync(_iosIconContents);
 
       // Splash logo (the mark alone, shown on near-black): Android's
       // pre-12 launch screen and iOS's LaunchScreen, 160 dp/pt square.
       for (final e in densities.entries) {
         await _write('$res/drawable-${e.key}/splash_logo.png', (160 * e.value).round(),
-            (c, s) => _paint(c, s, markScale: 0.80));
+            (c, s) => _paint(c, s, markScale: 0.90));
       }
       const launch = 'ios/Runner/Assets.xcassets/LaunchImage.imageset';
       for (final (name, scale) in [('LaunchImage.png', 1), ('LaunchImage@2x.png', 2), ('LaunchImage@3x.png', 3)]) {
-        await _write('$launch/$name', 160 * scale, (c, s) => _paint(c, s, markScale: 0.80));
+        await _write('$launch/$name', 160 * scale, (c, s) => _paint(c, s, markScale: 0.90));
       }
     });
   });

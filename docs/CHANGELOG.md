@@ -28,8 +28,30 @@ Add a new section at the top of the history, using this template:
 
 ---
 
-## 2026-12-24 05:52 +0100 · Proper icon on Android notifications
+## 2026-12-26 04:22 +0100 · Status ring around the logo
 **Commit:** uncommitted
+
+**What changed**
+- The TrueRes logo now sits inside a ring of three segments, like a contact
+  with three Status posts: two unopened (coral) and one opened (faded). It's
+  on the launcher icons, start screen, Welcome, Settings and the large
+  notification icon. The start-screen tagline moved down to clear the ring.
+- Changelog hashes now match the branch's rewritten commits.
+
+**How it works**
+- `paintTrueResMark` draws the ring; `markScale` is now the ring's diameter
+  as a share of the square, and the wordmark scales with it. Our own coral is
+  used rather than WhatsApp's green.
+- The opened segment is translucent, so it stays fainter in Android's
+  one-colour themed icon. iOS light and tinted icons have their own colours.
+- On Android the ring (63 dp) fits the 66 dp safe circle.
+- Checked in rendered previews; not yet seen on a device.
+
+**Files:** `lib/widgets/brand/trueres_logo.dart`,
+`lib/screens/splash_screen.dart`, `tool/generate_app_icon_test.dart`, icons
+
+## 2026-12-24 05:52 +0100 · Proper icon on Android notifications
+**Commit:** `fe0212f`
 
 **What changed**
 - Android notifications (post updates and the connection reminder) show a
@@ -53,7 +75,7 @@ Add a new section at the top of the history, using this template:
 `android/app/src/main/res/`, `tool/generate_app_icon_test.dart`
 
 ## 2026-12-21 23:50 +0100 · Pixel step after the name on Home
-**Commit:** `8b70145`
+**Commit:** `51ca350`
 
 **What:** Home's header name "TrueRes" now ends with the logo's pixel step:
 a small square on the baseline, in the theme's coral.
@@ -65,7 +87,7 @@ logo's (19% of the font size, 8% gap). Screen readers still hear just
 57 tests pass.
 
 ## 2026-12-21 18:30 +0100 · Renamed to TrueRes: new logo, icons and start screen
-**Commit:** `0d6f7e8`
+**Commit:** `dabfaf3`
 
 **What:** The app is now **TrueRes** (store title: "TrueRes: HD Status for
 WhatsApp"). The new logo is the name stacked in two lines, "True" in white
@@ -115,7 +137,7 @@ on the server.
   iOS simulator builds succeed.
 
 ## 2026-12-21 14:54 +0100 · Share to HD Status on iPhone
-**Commit:** `0d6f7e8`
+**Commit:** `dabfaf3`
 
 **What changed**
 - HD Status now appears in the iPhone share sheet for photos and videos (up to 30 at once). Sharing opens the app: one file opens like picking it on Home; several open the post flow together, the same as on Android. Sharing anything else shows "Only photos and videos can be sent to HD Status."
@@ -137,7 +159,7 @@ on the server.
 **Files:** `ios/ShareExtension/*`, `ios/Runner/Media/IncomingSharePlugin.swift`, `ios/Runner/AppDelegate.swift`, `ios/Runner/Info.plist`, `ios/Runner/Runner.entitlements`, `ios/Runner.xcodeproj/project.pbxproj`, `lib/services/incoming_share_service.dart`
 
 ## 2026-12-21 14:54 +0100 · HD posting on iPhone (Swift port of the media code)
-**Commit:** `0d6f7e8`
+**Commit:** `dabfaf3`
 
 **What changed**
 - HD posting is switched back on for iPhone. Photos and videos are prepared on the phone and sent the same way as on Android. Build with `--dart-define=HD_IOS=false` to switch it off again (Home then says it's coming to iPhone soon).
@@ -162,7 +184,7 @@ on the server.
 **Files:** `ios/Runner/Media/MediaProbe.swift`, `ios/Runner/Media/CloudImagePreparer.swift`, `ios/Runner/Media/VideoEncoder.swift`, `ios/Runner/Media/HdMediaPlugin.swift`, `ios/Runner/AppDelegate.swift`, `ios/Runner.xcodeproj/project.pbxproj`, `lib/hd/hd_gate.dart`
 
 ## 2026-12-10 03:24 +0100 · HD hidden on iPhone; sharing into the app made reliable
-**Commit:** `05d0b06`
+**Commit:** `db95fe0`
 
 **What changed**
 - iPhone: HD posting is switched off until the iOS encoder is written. Home shows "HD posting is coming to iPhone soon." Picking, sharing in, or resuming a post shows the same message instead of failing partway.
@@ -182,7 +204,7 @@ on the server.
 **Files:** `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/kotlin/com/example/hd_status/share/ShareReceiverActivity.kt`, `lib/hd/hd_gate.dart`, `lib/services/incoming_share_service.dart`, `lib/screens/home_screen.dart`, `test/incoming_share_test.dart`
 
 ## 2026-12-10 03:24 +0100 · Restyled Settings, Paywall, FAQ, pages and forms; accessibility fixes
-**Commit:** `05d0b06`
+**Commit:** `db95fe0`
 
 **What changed**
 - Settings: large "Settings" title. The WhatsApp card shows the 24-hour window ring next to the number, with outlined Reconnect / Change number / Unlink buttons. The Plan card shows Pro/Free in the display font with a bar of today's remaining posts. The rows (codes, activity, help, legal, account) are grouped into rounded cards with icon tiles.
@@ -199,7 +221,7 @@ on the server.
 **Files:** `lib/screens/settings_screen.dart`, `lib/screens/paywall_screen.dart`, `lib/screens/content_screens.dart`, `lib/screens/form_screen.dart`, `lib/screens/clips_ready_screen.dart`, `lib/screens/long_video_screen.dart`, `lib/screens/manual_split_screen.dart`, `lib/screens/result_screen.dart`, `lib/screens/selected_media_screen.dart`, `lib/widgets/hd_widgets.dart`
 
 ## 2026-12-10 03:24 +0100 · Finish a post after the app was closed
-**Commit:** `05d0b06`
+**Commit:** `db95fe0`
 
 **What changed**
 - If the app is closed or killed in the middle of a post, Home shows a "Finish your HD post?" card next time, with Finish sending and Discard. Finishing reopens the post flow with only the items that weren't sent. It reuses the prepared file and the upload when they still exist, so it doesn't re-encode or re-upload.
@@ -213,7 +235,7 @@ on the server.
 **Files:** `lib/hd/pending_post.dart`, `lib/hd/hd_post_flow_controller.dart`, `lib/hd/hd_prefetch.dart`, `lib/screens/home_screen.dart`, `lib/widgets/home/resume_post_card.dart`, `test/pending_post_test.dart`
 
 ## 2026-12-10 03:24 +0100 · Notification when a post lands in your chat
-**Commit:** `05d0b06`
+**Commit:** `db95fe0`
 
 **What changed**
 - If you leave the app while a post is sending, you get a notification when it's done: "Your HD video is in your chat" once WhatsApp confirms delivery, or "…is on the way" before that. If the post fails, the notification says it didn't go through and why. Nothing is shown while the app is open, and the notification is removed when you come back.
@@ -227,7 +249,7 @@ on the server.
 **Files:** `lib/services/post_notification_service.dart`, `lib/hd/hd_post_flow_controller.dart`, `test/post_notification_test.dart`
 
 ## 2026-12-10 03:24 +0100 · Share to HD Status from other apps
-**Commit:** `05d0b06`
+**Commit:** `db95fe0`
 
 **What changed**
 - HD Status now appears in Android's share sheet for photos and videos. Sharing one file opens it like picking it on Home; sharing several opens the post flow with all of them. A post already in progress isn't interrupted.
@@ -243,7 +265,7 @@ on the server.
 **Files:** `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/kotlin/com/example/hd_status/MainActivity.kt`, `android/app/src/main/kotlin/com/example/hd_status/share/IncomingShare.kt`, `lib/services/incoming_share_service.dart`, `lib/services/temp_storage_service.dart`, `lib/screens/home_screen.dart`, `test/incoming_share_test.dart`
 
 ## 2026-12-10 03:05 +0100 · Preparing progress no longer restarts
-**Commit:** `a7aa41f` (branch `redesign`)
+**Commit:** `bb84b17` (branch `redesign`)
 
 **What changed**
 - The "Getting it ready" percentage (Post confirm and the Prepare step)
@@ -273,7 +295,7 @@ on the server.
 ---
 
 ## 2026-12-10 03:05 +0100 · 3.0 redesign: new look, layout and app icon
-**Commit:** `a7aa41f` (branch `redesign`)
+**Commit:** `bb84b17` (branch `redesign`)
 
 **What changed**
 - **Colours:** quiet neutrals (off-white `#F5F5F3` / charcoal `#121214`)
@@ -340,7 +362,7 @@ on the server.
 ---
 
 ## 2026-12-05 05:39 +0100 · Seamless posting
-**Commit:** `6c2fe6d`
+**Commit:** `9ecf5ac`
 
 **What changed**
 - **Background prepare and upload:** Post confirm prepares (and, when
@@ -386,7 +408,7 @@ on the server.
 ---
 
 ## 2026-12-05 05:09 +0100 · Simpler connect, new AdMob account, no ads for Pro
-**Commit:** `70c68d4`
+**Commit:** `f463377`
 
 **What changed**
 - **Connect/reconnect screens:** reduced to a title, one line, a tappable
@@ -415,7 +437,7 @@ on the server.
 ---
 
 ## 2026-11-04 14:37 +0100 · Server-side video encode, AdMob/RevenueCat, HD-only flow
-**Commit:** `2e49b08`
+**Commit:** `22d7b34`
 
 **What changed**
 - **Video uploads:** whole videos ≤ ~31 MB and ≤ 90 s upload unchanged
@@ -449,7 +471,7 @@ on the server.
 ---
 
 ## 2026-10-14 15:03 +0100 · Release-only crash fixes, dev connect, gallery sort/filter
-**Commit:** `02f259a`
+**Commit:** `1cb198c`
 
 **What changed**
 - Fixed two crashes that only happened in release builds.
@@ -470,7 +492,7 @@ on the server.
 ---
 
 ## 2026-10-13 00:51 +0100 · HD posts through the WhatsApp Cloud API bot relay
-**Commit:** `3226151`
+**Commit:** `1f60db3`
 
 **What changed**
 - HD posts are delivered to the user's own WhatsApp chat by the HD Status
@@ -493,76 +515,76 @@ on the server.
 ---
 
 ## 2026-09-24 22:05 +0100 · DM Sans Medium/SemiBold
-**Commit:** `be2e86e`
+**Commit:** `0e3e390`
 
 Adds the 500 and 600 weights, so every weight the theme uses renders from its
 own font file.
 
 ## 2026-09-24 21:59 +0100 · Bundle DM Sans locally
-**Commit:** `9ddd132`
+**Commit:** `d22627e`
 
 The font is bundled in `assets/fonts` instead of being downloaded by
 `google_fonts` on first use.
 
 ## 2026-09-23 15:04 +0100 · Video target from display orientation
-**Commit:** `e192e97`
+**Commit:** `ccc5228`
 
 The encode target is planned from the video's display orientation (it reads
 the rotation tag), so portrait clips stored landscape aren't encoded
 sideways.
 
 ## 2026-09-22 23:49 +0100 · Stop downscaling media
-**Commit:** `52828d2`
+**Commit:** `78b268a`
 
 Sources at or above the quality floor pass through or are re-encoded at their
 native resolution; smaller ones were upscaled. *(The upscaling was later
-removed in `3226151`, 2026-10-13.)*
+removed in `1f60db3`, 2026-10-13.)*
 
 ## 2026-09-22 23:39 +0100 · Filmstrip trim UI
-**Commit:** `fb3f1ae`
+**Commit:** `3fbde32`
 
 The manual split trim control got real frames (`FilmstripExtractor.kt`), a
 time ruler and a decorative waveform.
 
 ## 2026-09-22 23:19 +0100 · Automatic or manual clip splitting
-**Commit:** `e560547`
+**Commit:** `dd87ee0`
 
 Long videos can be split automatically or by choosing one clip range
 manually.
 
 ## 2026-09-17 17:52 +0100 · App internet access
-**Commit:** `67d2dd7`
+**Commit:** `2a5397f`
 
 Added internet access to the app (no further details recorded).
 
 ## 2026-09-16 03:25 +0100 · Picker loading dialog timing
-**Commit:** `168a323`
+**Commit:** `5a26afb`
 
 The "checking file" dialog appears only if picking is still unresolved after
 500 ms.
 
 ## 2026-09-16 03:06 +0100 · Image resize target, file-size caps
-**Commit:** `7fbdf52`
+**Commit:** `8e78aa5`
 
 - Image long edge raised to 2200 px.
 - File-size caps: 2 GB for free users, 4 GB for everyone.
 - Fixed the missing feedback while large or cloud files load.
 
 ## 2026-09-16 01:58 +0100 · Large-file picking fix, thumbnails
-**Commit:** `18c7883`
+**Commit:** `c1554a4`
 
 Fixed picking large files; added thumbnails to the long video and clips
 screens.
 
 ## 2026-09-16 01:01 +0100 · Image pipeline fixes, screen redesign
-**Commit:** `b4d393f`
+**Commit:** `42a0f00`
 
 - Better image resize and JPEG quality.
 - Image processing moved off the UI thread.
 - Redesigned core screens.
 
 ## 2026-09-15 23:54 +0100 · Initial MVP
-**Commit:** `e4f505f`
+**Commit:** `e7eb591`
 
 On-device optimization and long-video splitting, native Kotlin
 share/probe/encode channels, and a local quota.

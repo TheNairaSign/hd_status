@@ -26,8 +26,8 @@ class SplashScreen extends StatelessWidget {
           children: [
             // Centred exactly like the native splash, so the hand-off doesn't jump.
             const Center(child: TrueResLogo.bare(size: 160)),
-            Align(
-              alignment: const Alignment(0, 0.2),
+            // A fixed distance below the ring on every screen height.
+            Center(
               child: TweenAnimationBuilder<double>(
                 tween: Tween(begin: 0, end: 1),
                 duration: const Duration(milliseconds: 450),
@@ -36,9 +36,12 @@ class SplashScreen extends StatelessWidget {
                   opacity: t,
                   child: Transform.translate(offset: Offset(0, 8 * (1 - t)), child: child),
                 ),
-                child: const Text(
-                  'HD Status for WhatsApp',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFFA3A3AD)),
+                child: const Padding(
+                  padding: EdgeInsets.only(top: 224),
+                  child: Text(
+                    'HD Status for WhatsApp',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFFA3A3AD)),
+                  ),
                 ),
               ),
             ),
