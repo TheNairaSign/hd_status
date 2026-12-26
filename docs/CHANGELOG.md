@@ -29,7 +29,7 @@ Add a new section at the top of the history, using this template:
 ---
 
 ## 2026-12-26 04:22 +0100 · Status ring around the logo
-**Commit:** uncommitted
+**Commit:** `1140a7d`
 
 **What changed**
 - The TrueRes logo now sits inside a ring of three segments, like a contact
