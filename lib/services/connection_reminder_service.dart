@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../api/api_models.dart';
+import 'notification_icons.dart';
 
 /// A local notification shortly before the WhatsApp 24-hour window closes,
 /// so users can reconnect before a post fails instead of in the middle of
@@ -25,7 +26,7 @@ class ConnectionReminderService {
     try {
       await _plugin.initialize(
         settings: const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings(kNotificationSmallIcon),
           iOS: DarwinInitializationSettings(
             requestAlertPermission: false,
             requestBadgePermission: false,
@@ -80,6 +81,8 @@ class ConnectionReminderService {
             'connection_reminder',
             'WhatsApp connection reminders',
             channelDescription: 'A reminder before your 24-hour WhatsApp connection pauses.',
+            largeIcon: kNotificationLargeIcon,
+            color: kNotificationColor,
           ),
           iOS: DarwinNotificationDetails(),
         ),

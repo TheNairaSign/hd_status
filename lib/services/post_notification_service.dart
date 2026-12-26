@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../brand.dart';
+import 'notification_icons.dart';
 
 /// Tells the user how a post ended when they've left the app while it was
 /// sending (to wait in WhatsApp, say). Nothing is shown while the app is in
@@ -17,6 +18,8 @@ class PostNotificationService {
       'post_status',
       'HD post updates',
       channelDescription: 'When a post you left sending is in your WhatsApp chat, or failed.',
+      largeIcon: kNotificationLargeIcon,
+      color: kNotificationColor,
       importance: Importance.high,
       priority: Priority.high,
     ),
@@ -36,7 +39,7 @@ class PostNotificationService {
     try {
       await _plugin.initialize(
         settings: const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings(kNotificationSmallIcon),
           iOS: DarwinInitializationSettings(
             requestAlertPermission: false,
             requestBadgePermission: false,

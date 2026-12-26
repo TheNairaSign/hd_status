@@ -52,6 +52,11 @@ void main() {
         await _write('$res/mipmap-${e.key}/ic_launcher_foreground.png', fg, (c, s) => _paint(c, s, markScale: 0.56));
       }
 
+      // Full-colour icon beside Android notifications (64 dp at xxhdpi). The
+      // small icon is a hand-written vector: drawable/ic_stat_trueres.xml.
+      await _write('$res/drawable-xxhdpi/ic_notification_large.png', 192,
+          (c, s) => _paint(c, s, markScale: 0.85, background: kBrandInk, cornerRadius: s * 0.22));
+
       // iOS: one 1024 px icon per appearance; Xcode makes the smaller sizes.
       // iOS 18+ switches between them with the home-screen appearance
       // (earlier versions use the light one). iOS masks the corners itself

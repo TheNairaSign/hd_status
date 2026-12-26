@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar / notification icon: "T" plus the logo's pixel step. Android
+     uses only its alpha and tints it, so it must be a plain shape on a
+     transparent background (the launcher icon would show as a solid tile). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M3,4H21V8H14V20H10V8H3Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M16.5,16H20.5V20H16.5Z" />
+</vector>

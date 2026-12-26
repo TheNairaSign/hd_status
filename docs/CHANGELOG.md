@@ -28,6 +28,30 @@ Add a new section at the top of the history, using this template:
 
 ---
 
+## 2026-12-24 05:52 +0100 · Proper icon on Android notifications
+**Commit:** uncommitted
+
+**What changed**
+- Android notifications (post updates and the connection reminder) show a
+  "T" with the pixel step as the small icon, tinted deep coral, and the
+  full-colour TrueRes icon beside the text. Before, the icon was a blank tile.
+
+**How it works**
+- Android draws a notification's small icon from its alpha only. We passed
+  `@mipmap/ic_launcher`, which is an opaque tile. The new
+  `drawable/ic_stat_trueres.xml` is a white shape on transparent.
+- `lib/services/notification_icons.dart` holds the icons and tint; both
+  notification services use it. The large icon is written by the icon script.
+- `res/raw/keep.xml` stops the release resource shrinker removing them, as
+  they're named only from Dart. Checked: both are in the release APK.
+- iOS is unchanged: it uses the app icon by itself.
+- Analyze clean, 57 tests pass. Not yet seen on a device.
+
+**Files:** `lib/services/notification_icons.dart`,
+`lib/services/post_notification_service.dart`,
+`lib/services/connection_reminder_service.dart`,
+`android/app/src/main/res/`, `tool/generate_app_icon_test.dart`
+
 ## 2026-12-21 23:50 +0100 · Pixel step after the name on Home
 **Commit:** `8b70145`
 
